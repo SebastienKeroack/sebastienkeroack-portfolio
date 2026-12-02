@@ -1,6 +1,6 @@
 # My portfolio
 
-This project contains the source code for my portfolio, designed to be hosted on any server compatible with PHP and Apache (or equivalent).
+This repository builds the multilingual portfolio served by the Sites platform on Kubernetes.
 
 The website features dynamic content localization, enabling seamless transitions between multiple languages, such as English and French. Its modular and scalable architecture ensures easy maintenance and extensibility. The development stack includes HTML and CSS for visual rendering, JavaScript for client-side interactions, and PHP for server-side logic.
 
@@ -10,7 +10,7 @@ It is accessible at [sebastienkeroack.com](https://sebastienkeroack.com).
 
 ## Table of Contents
 
-- [Installation](#Installation)
+- [Run locally](#run-locally)
   - [Windows](https://github.com/SebastienKeroack/sebastienkeroack-portfolio/blob/main/docs/windows/LOCAL-DEVELOPMENT.md 'Installation on Windows for local development')
 - [Features](#Features)
 - [Verify a static image archive](#verify-a-static-image-archive)
@@ -24,6 +24,15 @@ It is accessible at [sebastienkeroack.com](https://sebastienkeroack.com).
 - Modular and scalable architecture
 - Backend: PHP; Frontend: CSS, HTML/SHTML and JavaScript
 - reCAPTCHA v2 integration for the contact form to enhance security
+
+## Run locally
+
+Run `bash setup.sh docker` and open [localhost:8080](http://localhost:8080).
+Compose starts the full profile with Envoy, a loopback Lighttpd origin, and PHP-FPM. Set local contact form credentials in `.env` when needed.
+
+Sites platform deploys the dual-architecture `runtime-static` image as one non-root container on port 8080. Envoy and Lighttpd run inside that container. The static image serves the built pages and shared project-logo sprite. The full profile adds PHP-FPM for the contact form.
+
+The static image builds the site once on the builder's architecture with Bun's native JavaScript and CSS minifiers. It skips JavaScript development dependency installation. Full builds reuse the Bun and Composer lockfile layers when only application sources change.
 
 ## Verify a static image archive
 
@@ -50,7 +59,7 @@ python3 ci/verify_static_image.py /path/to/static.oci.tar \
 ```
 
 The offline check verifies the index and each child before checking the
-effective filesystem, static pages, referenced assets, Nginx configuration, and
+effective filesystem, static pages, referenced assets, Envoy and Lighttpd configuration, and
 absence of PHP. It reports the archive SHA-256, the index digest, and the
 manifest and verified file hashes for each platform. Earlier single-manifest
 amd64 archives use `--expected-manifest-digest` and retain their original JSON

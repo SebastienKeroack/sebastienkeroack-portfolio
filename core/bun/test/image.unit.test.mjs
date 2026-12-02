@@ -10,9 +10,9 @@ const read = (path) => readFileSync(join(root, path), 'utf8');
 describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
   test('pins the bases of the static target by digest', () => {
     const dockerfile = read('ci/Dockerfile');
-    for (const name of ['BUN_IMAGE', 'NGINX_IMAGE'])
+    for (const name of ['BUN_IMAGE', 'ENVOY_IMAGE', 'ORIGIN_IMAGE'])
       expect(
-        dockerfile.match(new RegExp(`^ARG ${name}=(.*)$`, 'm'))[1],
+        dockerfile.match(new RegExp(`^ARG ${name}=(.*)$`, 'm'))?.[1],
       ).toMatch(/@sha256:[0-9a-f]{64}$/);
   });
 
@@ -47,9 +47,10 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
   });
 
   test('listens on both IPv4 and IPv6 on port 8080', () => {
-    const serverConf = read('ci/nginx/server.conf');
-    expect(serverConf).toMatch(/^\s*listen 8080;\s*$/m);
-    expect(serverConf).toMatch(/^\s*listen \[::\]:8080;\s*$/m);
+    const bootstrap = Bun.YAML.parse(read('ci/envoy/envoy.yaml'));
+    expect(
+      bootstrap.static_resources.listeners[0].address.socket_address,
+    ).toEqual({ address: '::', port_value: 8080, ipv4_compat: true });
   });
 
   test("builds both Linux architectures from the recipe's static stage", () => {

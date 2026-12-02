@@ -21,6 +21,13 @@ PLATFORMS = {LEGACY_PLATFORM, "linux/arm64"}
 SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 WEB_ROOT = "var/www/public_html"
 HOST = "sebastienkeroack.com"
+# Published archives keep their original file contract after the runtime migration.
+LEGACY_NGINX = {
+    "etc/nginx/nginx.conf": "6bbffc1ad4298a794389dc0b1a5fe8b8488ad69cd4ee49595ab17ba76c1c5cef",
+    "etc/nginx/http.conf": "0369270c34e98d6cb25563bea2b9bf0e0c5c5f3d483c5aca1127cdaac1f4947d",
+    "etc/nginx/server.conf": "820815bce03867e445a03b01c3dbd0558973151a885de4d06fb522a24a89d6a3",
+}
+LEGACY_IPV4 = "08d352b41f5cfcc22ec87d5cb1b685329363aa0909a80ec518ac309fb0dbf252"
 LOCALIZED_PAGES = {
     "about.html": ("h2", "SOFTWARE DEVELOPER", "DÉVELOPPEUR LOGICIEL"),
     "404.html": (
@@ -89,9 +96,8 @@ def archive_manifests(path, expected, multi_platform):
                     "expected one OCI manifest each for linux/amd64 and linux/arm64")
         else:
             descriptors = {LEGACY_PLATFORM: root}
-        for platform, descriptor in descriptors.items():
-            verify_config(blob, descriptor, platform)
-        return descriptors
+        return {platform: (descriptor, verify_config(blob, descriptor, platform))
+                for platform, descriptor in descriptors.items()}
 
 
 def verify_config(blob, descriptor, expected_platform):
@@ -106,7 +112,11 @@ def verify_config(blob, descriptor, expected_platform):
         require(platform_name(platform) == expected_platform, f"expected {expected_platform}")
     runtime = config["config"]
     require(runtime.get("User") == "65532:65532", "expected OCI user 65532:65532")
-    require(runtime.get("Entrypoint") == ["/usr/sbin/nginx"], "expected the Nginx entrypoint")
+    entrypoint = runtime.get("Entrypoint")
+    legacy = entrypoint == ["/usr/sbin/nginx"]
+    require(legacy or (entrypoint == ["/usr/bin/tini", "--", "/usr/local/bin/portfolio-start"]
+                       and runtime.get("Cmd") == ["/etc/portfolio/lighttpd.conf"]),
+            "expected the Envoy static entrypoint")
     require("8080/tcp" in runtime.get("ExposedPorts", {}), "expected OCI port 8080/tcp")
 
     layers = manifest["layers"]
@@ -116,6 +126,7 @@ def verify_config(blob, descriptor, expected_platform):
         media_type = layer["mediaType"]
         require(media_type in (OCI + "layer.v1.tar", OCI + "layer.v1.tar+gzip"),
                 f"unsupported OCI layer media type: {media_type}")
+    return legacy
 
 
 class Page(HTMLParser):
@@ -188,7 +199,7 @@ def walk_error(error):
     raise error
 
 
-def verify_files(root, *, multi_platform=True):
+def verify_files(root, *, legacy=False, multi_platform=True):
     evidence = {}
 
     def observed(name):
@@ -247,24 +258,26 @@ def verify_files(root, *, multi_platform=True):
         if name.endswith("/contact/contact.html"):
             require(page.contact_form, f"expected the contact form: /{image_name}")
 
-    configs = Path(__file__).resolve().parent / "nginx"
-    for source, installed in (("static.conf", "nginx.conf"), ("http.conf", "http.conf")):
-        name = "etc/nginx/" + installed
-        require(record(name) == hashlib.sha256((configs / source).read_bytes()).hexdigest(),
-                f"/{name} differs from ci/nginx/{source}")
-    server_expected = (configs / "server.conf").read_bytes()
-    allowed_server_hashes = {hashlib.sha256(server_expected).hexdigest()}
-    if not multi_platform:
-        # Legacy single-manifest amd64 archives predate the IPv6 listen directive.
-        legacy_server = server_expected.replace(b"listen [::]:8080;\n", b"", 1)
-        allowed_server_hashes.add(hashlib.sha256(legacy_server).hexdigest())
-    require(record("etc/nginx/server.conf") in allowed_server_hashes,
-            "/etc/nginx/server.conf differs from ci/nginx/server.conf")
-    server_conf = observed("etc/nginx/server.conf").read_text(encoding="utf-8")
-    directives = ("listen 8080;", "listen [::]:8080;") if multi_platform else ("listen 8080;",)
-    for directive in directives:
-        require(re.search(rf"^\s*{re.escape(directive)}\s*$", server_conf, re.MULTILINE),
-                f"expected Nginx directive {directive!r} in /etc/nginx/server.conf")
+    if legacy:
+        for installed, expected in LEGACY_NGINX.items():
+            allowed = {expected}
+            if installed == "etc/nginx/server.conf" and not multi_platform:
+                allowed.add(LEGACY_IPV4)
+            require(record(installed) in allowed, f"/{installed} differs from the published config")
+        return evidence
+
+    configs = Path(__file__).resolve().parent / "envoy"
+    for source, installed in (
+        ("envoy.yaml", "etc/portfolio/envoy.yaml"),
+        ("lighttpd.conf", "etc/portfolio/lighttpd.conf"),
+        ("start.sh", "usr/local/bin/portfolio-start"),
+    ):
+        require(record(installed) == hashlib.sha256((configs / source).read_bytes()).hexdigest(),
+                f"/{installed} differs from ci/envoy/{source}")
+    for binary in ("usr/local/bin/envoy", "usr/sbin/lighttpd", "usr/bin/tini"):
+        record(binary)
+    require(not image_path(root, "etc/portfolio/fastcgi.conf").exists(),
+            "unexpected FastCGI configuration in the static image")
     return evidence
 
 
@@ -287,7 +300,9 @@ def main():
     kind = "index" if multi_platform else "manifest"
     try:
         require(SHA256.fullmatch(digest), f"expected a sha256: {kind} digest")
-        with tempfile.TemporaryDirectory(prefix="portfolio-image-") as directory:
+        scratch = Path(__file__).resolve().parents[1] / ".cache" / "verify-static-image"
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as directory:
             work = Path(directory)
             archive = work / "static.oci.tar"
             # Hash and unpack the same snapshot even if the supplied path changes.
@@ -296,7 +311,7 @@ def main():
                 archive_hash = sha256(stream)
             descriptors = archive_manifests(archive, digest, multi_platform)
             platforms = {}
-            for platform, descriptor in descriptors.items():
+            for platform, (descriptor, legacy) in descriptors.items():
                 os_name, architecture = platform.split("/")
                 image = f"{work / architecture}:static"
                 digest_file = work / "manifest-digest"
@@ -309,7 +324,8 @@ def main():
                 bundle = work / f"{architecture}-bundle"
                 native("umoci", "unpack", "--rootless", "--image", image, str(bundle))
                 platforms[platform] = {"manifest_digest": descriptor["digest"],
-                                       "files_sha256": verify_files(bundle / "rootfs", multi_platform=multi_platform)}
+                                       "files_sha256": verify_files(bundle / "rootfs", legacy=legacy,
+                                                                    multi_platform=multi_platform)}
         evidence = {"archive_sha256": archive_hash}
         if multi_platform:
             evidence.update(index_digest=digest, platforms=platforms)

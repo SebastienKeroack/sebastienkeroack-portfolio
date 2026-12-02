@@ -1,678 +1,247 @@
-/**
- * Processes and bundles project assets and pages for deployment.
- * Scans source files, minifies and hashes assets, resolves dependencies,
- * generates output files and a manifest, and cleans up unused files to
- * ensure the output directory contains only the latest build artifacts.
- *
- * @author
- * Sébastien Kéroack <code@sebastienkeroack.com>
- * @copyright
- * 2025 Sébastien Kéroack. All rights reserved.
- * @license
- * https://github.com/SebastienKeroack/sebastienkeroack-portfolio/blob/main/LICENSE
- * Apache License
- */
-
-import { basename, dirname, extname, join, relative } from 'node:path';
-import { exists, mkdir, readdir, rmdir, stat } from 'node:fs/promises';
-import * as esbuild from 'esbuild';
-import { minify as minifyHTML } from 'html-minifier-terser';
+import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
+import {
+  basename,
+  dirname,
+  extname,
+  join,
+  relative,
+  resolve,
+  sep,
+} from 'node:path';
 import { Version } from './version.mjs';
 
-// Regular expression to match all asset tags in HTML content.
-// Captures image tags, stylesheets, scripts, ES module imports,
-// SSI include tags, and Open Graph image meta tags.
-const REGEX_ALL_TAGS = new RegExp(
-  [
-    `<img\\s+[^>]*src=["'](\\/[^"']+\\.(?:ico|jpeg|png|svg))["'][^>]*>`,
-    `<link\\s+[^>]*rel=["']stylesheet["'][^>]*href=["'](\\/[^"']+\\.css)["'][^>]*>`,
-    `<script\\s+[^>]*src=["'](\\/[^"']+\\.(?:m?js))["'][^>]*><\\/script>`,
-    `import\\s+[^'"]+\\s+from\\s+['"](\\/[^'"]+\\.mjs)['"]`,
-    `<!--#include\\s+virtual=["']([^"']+)["']\\s*-->`,
-    `<meta\\s+[^>]*property=["']og:image["'][^>]*content=["'](?:https?:\\/\\/)[^"']*?(\\/[^"']+\\.(?:ico|jpeg|png|svg))["'][^>]*>`,
-  ].join('|'),
-  'gi',
-);
+const siteOrigin = 'https://sebastienkeroack.com';
+const pages = new Bun.Glob('**/*.{html,shtml,php}');
+const publicFiles = new Bun.Glob('**/{.htaccess,favicon*.{ico,jpeg,png,svg}}');
+const bundles = new Map([
+  ['.css', '.css'],
+  ['.js', '.js'],
+  ['.mjs', '.js'],
+]);
+const inlineScript = new Bun.Transpiler({
+  loader: 'js',
+  minifyIdentifiers: true,
+  minifySyntax: true,
+  minifyWhitespace: true,
+});
+const assetAttributes = {
+  'img[src], script[src]': 'src',
+  'link[rel="stylesheet"], link[rel="icon"], link[rel="apple-touch-icon"]':
+    'href',
+  'meta[property="og:image"]': 'content',
+};
 
-/**
- * Minifies JavaScript code using esbuild.
- *
- * @param {string} input - The JavaScript code to minify
- * @returns {Promise<string>} The minified JavaScript code
- */
-async function minifyJS(input) {
-  const { code } = await esbuild.transform(input, {
-    loader: 'js',
-    minify: true,
-    target: 'esnext',
-  });
-  return code;
+function sitePath(root, file) {
+  return '/' + relative(root, file).split(sep).join('/');
 }
 
-/**
- * Minifies CSS code using esbuild.
- *
- * @param {string} input - The CSS code to minify
- * @returns {Promise<string>} The minified CSS code
- */
-async function minifyCSS(input) {
-  const { code } = await esbuild.transform(input, {
-    loader: 'css',
-    minify: true,
-  });
-  return code;
-}
+async function renderPage(src, pathname, asset, chain = []) {
+  const path = join(src, pathname);
+  const php = extname(path) === '.php';
+  const references = new Set();
+  const rewriter = new globalThis.HTMLRewriter();
 
-/**
- * Converts Windows-style path to POSIX-style path.
- * Replaces backslashes with forward slashes for cross-platform compatibility.
- *
- * @param {string} path - The path to convert
- * @returns {string} The converted POSIX-style path
- */
-export function posixPath(path) {
-  return path.replace(/\\/g, '/');
-}
-
-/**
- * Generates a SHA256 hash of the given content.
- * Uses first 8 characters to create short unique identifiers for cache-busting.
- *
- * @param {string|ArrayBuffer} content - The content to hash
- * @returns {string} The first 8 characters of the SHA256 hash
- */
-export function hash(content) {
-  return new Bun.CryptoHasher('sha256')
-    .update(content)
-    .digest('hex')
-    .slice(0, 8);
-}
-
-/**
- * Represents an asset file with build capabilities and change tracking.
- * Handles asset processing, minification, hashing, and output generation.
- */
-class Asset {
-  #pathname = ''; // Original asset path
-  #mtime = 0; // Last modification time
-  #hasChange = false; // Whether asset has changed since last build
-  #outname = ''; // Generated output filename
-  #outPathname = ''; // Full output path
-
-  /**
-   * Creates a new Asset instance.
-   *
-   * @param {string} pathname - The pathname of the asset
-   * @param {number} [mtime=0] - The modification time of the asset
-   * @param {string} [outname=""] - The output filename
-   */
-  constructor(pathname, mtime = 0, outname = '') {
-    this.#pathname = pathname;
-    this.#mtime = mtime;
-    this.#setOutname(outname);
+  async function rewriteUrl(value) {
+    if (
+      !value ||
+      (!value.startsWith('/') && !value.startsWith(siteOrigin + '/'))
+    )
+      return value;
+    const url = new URL(value, siteOrigin);
+    if (url.origin !== siteOrigin) return value;
+    references.add(url.pathname);
+    const prefix = value.startsWith('/') ? '' : url.origin;
+    return prefix + (await asset(url.pathname)) + url.search + url.hash;
   }
 
-  /**
-   * Gets the pathname of the asset.
-   *
-   * @returns {string} The asset pathname
-   */
-  get pathname() {
-    return this.#pathname;
-  }
-
-  /**
-   * Checks if the asset has changed.
-   *
-   * @returns {boolean} True if the asset has changed
-   */
-  get hasChange() {
-    return this.#hasChange;
-  }
-
-  /**
-   * Gets the output pathname of the asset.
-   *
-   * @returns {string} The output pathname
-   */
-  get outPathname() {
-    return this.#outPathname;
-  }
-
-  /**
-   * Sets the output filename and pathname.
-   * Combines the original directory with the new filename to create full path.
-   *
-   * @param {string} outname - The output filename
-   */
-  #setOutname(outname) {
-    if (!outname) return;
-    this.#outname = outname;
-    this.#outPathname = posixPath(join(dirname(this.#pathname), outname));
-  }
-
-  /**
-   * Builds the asset, processing and writing it to the output directory.
-   * Handles minification, hashing, and cache-busting filename generation.
-   *
-   * @param {string} srcDir - The source directory
-   * @param {string} outDir - The output directory
-   * @returns {Promise<void>}
-   */
-  async build(srcDir, outDir) {
-    const src = join(srcDir, this.#pathname);
-
-    // Check if file exists and has been modified since last build
-    try {
-      const stats = await stat(src);
-      if (this.#mtime >= stats.mtimeMs) return;
-      this.#mtime = stats.mtimeMs;
-      this.#hasChange = true;
-    } catch (error) {
-      // File doesn't exist, skip processing
-      if (error.code === 'ENOENT') return;
-      throw error;
-    }
-
-    // Skip HTML and PHP files - they're handled by PageBuilder
-    if (/\.(s?html|php)$/.test(src)) return;
-
-    let content;
-    let outname;
-
-    // Process JavaScript and CSS files with bundling and minification
-    if (/\.(m?js|css)$/.test(src)) {
-      // Use Bun's bundler to process the file
-      const result = await Bun.build({
-        entrypoints: [src],
-        naming: '[dir]/[hash].min.[ext]',
-        root: srcDir,
-        sourcemap: 'none',
-        target: 'browser',
-        minify: false,
-        splitting: false,
-      });
-
-      const artifact = result.outputs[0];
-      content = await artifact.text();
-
-      // Apply additional minification using esbuild
-      try {
-        if (src.endsWith('.css')) content = await minifyCSS(content);
-        else content = await minifyJS(content);
-      } catch (error) {
-        console.error('Error minifying:', src);
-        throw error;
-      }
-
-      outname = basename(artifact.path);
-    } else {
-      // Handle other file types (images, configs, etc.)
-      if (/\.(ico|jpeg|png|svg)$/.test(src))
-        content = await Bun.file(src).arrayBuffer(); // Binary files
-      else content = await Bun.file(src).text(); // Text files
-
-      // Special handling for Apache config and favicon files
-      if (/(\.htaccess|favicon.*)$/.test(src)) {
-        // Convert .shtml extensions to .html in Apache config
-        if (src.endsWith('.htaccess'))
-          content = content.replace(/\.shtml/g, '.html');
-        outname = basename(src); // Keep original filename
-      } else {
-        // Generate hash-based filename for cache-busting
-        outname = hash(content) + extname(src);
-      }
-    }
-
-    // Update output filename and write to disk
-    this.#setOutname(outname);
-    await Bun.write(join(outDir, this.#outPathname), content);
-  }
-
-  /**
-   * Gets the configuration object for the asset.
-   * Used for manifest generation and build state tracking.
-   *
-   * @returns {{mtime: number, outname: string}} The asset configuration:
-   *   - mtime: The modification time
-   *   - outname: The output filename
-   */
-  getConfig() {
-    return {
-      mtime: this.#mtime,
-      outname: this.#outname,
-    };
-  }
-}
-
-/**
- * Represents a page file with build capabilities and asset dependency tracking.
- * Handles HTML/PHP processing, SSI includes, asset reference updates, and
- * minification.
- */
-class PageBuilder {
-  #code = ''; // Page HTML content
-  #assets = []; // List of assets referenced by this page
-
-  #pathname = ''; // Original page path
-  #mtime = 0; // Last modification time
-  #hasChange = false; // Whether page has changed since last build
-  #outPathname = ''; // Output path (converts .shtml to .html)
-
-  /**
-   * Creates a new PageBuilder instance.
-   *
-   * @param {string} pathname - The pathname of the page
-   * @param {number} [mtime=0] - The modification time of the page
-   * @param {Array} [assets=[]] - The assets used by the page
-   */
-  constructor(pathname, mtime = 0, assets = []) {
-    this.#pathname = pathname;
-    this.#mtime = mtime;
-    this.#assets = assets;
-
-    // Convert .shtml files to .html in output
-    const ext = pathname.endsWith('.shtml') ? '.html' : extname(pathname);
-    const outname = basename(pathname, extname(pathname)) + ext;
-    this.#outPathname = posixPath(join(dirname(pathname), outname));
-  }
-
-  /**
-   * Gets the code content of the page.
-   *
-   * @returns {string} The page code
-   */
-  get code() {
-    return this.#code;
-  }
-
-  /**
-   * Gets the assets used by the page.
-   *
-   * @returns {Array} The page assets
-   */
-  get assets() {
-    return this.#assets;
-  }
-
-  /**
-   * Checks if the page is a private file (starts with underscore).
-   * Private files are not written to output directory.
-   *
-   * @returns {boolean} True if the page is private
-   */
-  get isPrivateFile() {
-    return basename(this.#pathname).startsWith('_');
-  }
-
-  /**
-   * Gets the pathname of the page.
-   *
-   * @returns {string} The page pathname
-   */
-  get pathname() {
-    return this.#pathname;
-  }
-
-  /**
-   * Checks if the page has changed.
-   *
-   * @returns {boolean} True if the page has changed
-   */
-  get hasChange() {
-    return this.#hasChange;
-  }
-
-  /**
-   * Gets the output pathname of the page.
-   *
-   * @returns {string} The output pathname
-   */
-  get outPathname() {
-    return this.#outPathname;
-  }
-
-  /**
-   * Processes Server Side Includes (SSI) in the page content.
-   * Recursively builds included pages and replaces SSI tags with content.
-   *
-   * @param {string} srcDir - The source directory
-   * @param {Object} manifest - The build manifest
-   * @param {Object} allAssets - All assets in the project
-   * @returns {Promise<void>}
-   */
-  async #preprocessSSI(srcDir, manifest, allAssets) {
-    // Find all HTML/PHP includes in the current page
-    const includes = this.#assets.filter((a) =>
-      /\.(s?html|php)$/.test(a.pathname),
-    );
-    if (includes.length === 0) return;
-
-    // Process each include by building it as a separate page
-    const replacements = await Promise.all(
-      includes.map(async ({ pathname, match }) => {
-        // Get cached info from manifest or use defaults
-        const { mtime: mtime_ = 0, assets: assets_ = [] } =
-          manifest.pages[pathname] || {};
-        const includePage = new PageBuilder(pathname, mtime_, assets_);
-        await includePage.populate(srcDir);
-        // Build include without writing to disk (outDir = "")
-        await includePage.build(srcDir, '', manifest, allAssets);
-        return { match, code: includePage.code };
-      }),
-    );
-
-    // Replace SSI tags with the processed content
-    for (const { match, code } of replacements)
-      this.#code = this.#code.replace(match, code);
-  }
-
-  /**
-   * Checks if any of the page's assets have changed.
-   * Used to determine if page needs rebuilding even if unchanged.
-   *
-   * @param {Object} allAssets - All assets in the project
-   * @returns {Promise<boolean>} True if any asset has changed
-   */
-  async #anyAssetsChanged(allAssets) {
-    for (const { pathname } of this.#assets)
-      if (allAssets[pathname].hasChange) return true;
-    return false;
-  }
-
-  /**
-   * Populates the page with content and extracts asset dependencies.
-   * Scans page content for asset references using regex pattern matching.
-   *
-   * @param {string} srcDir - The source directory
-   * @returns {Promise<void>}
-   */
-  async populate(srcDir) {
-    const src = join(srcDir, this.#pathname);
-    const stats = await stat(src);
-    // Skip if file hasn't been modified
-    if (this.#mtime >= stats.mtimeMs) return;
-    this.#mtime = stats.mtimeMs;
-    this.#hasChange = true;
-
-    // Read page content and extract asset dependencies
-    this.#code = await Bun.file(src).text();
-    this.#assets = [];
-    // Use regex to find all asset references in the HTML
-    for (const match of this.#code.matchAll(REGEX_ALL_TAGS)) {
-      // Extract the first non-empty capture group (the asset path)
-      const pathname = match.slice(1).find(Boolean);
-      this.#assets.push({ pathname, match: match[0] });
-    }
-  }
-
-  /**
-   * Builds the page, processing SSI and asset references.
-   * Updates asset paths to use hashed filenames and minifies HTML.
-   *
-   * @param {string} srcDir - The source directory
-   * @param {string} outDir - The output directory
-   * @param {Object} manifest - The build manifest
-   * @param {Object} allAssets - All assets in the project
-   * @returns {Promise<void>}
-   */
-  async build(srcDir, outDir, manifest, allAssets) {
-    const src = join(srcDir, this.#pathname);
-
-    // Check if rebuild is needed due to asset changes
-    if (outDir && !this.#hasChange) {
-      this.#hasChange = await this.#anyAssetsChanged(allAssets);
-      if (!this.#hasChange) return;
-    }
-
-    // Load content if not already loaded
-    if (!this.#code) this.#code = await Bun.file(src).text();
-
-    // Process Server Side Includes for .shtml files
-    if (src.endsWith('.shtml'))
-      await this.#preprocessSSI(srcDir, manifest, allAssets);
-
-    // Update asset references to use processed filenames
-    for (const { pathname, match } of this.#assets) {
-      // Skip HTML/PHP assets as they're handled by SSI processing
-      if (/\.(s?html|php)$/.test(pathname)) continue;
-      // Replace original path with hashed output path
-      this.#code = this.#code.replaceAll(
-        match,
-        match.replace(pathname, allAssets[pathname].outPathname),
-      );
-    }
-
-    // Skip writing to disk if no output directory or private file
-    if (!outDir || this.isPrivateFile) return;
-
-    // Minify HTML content for production
-    try {
-      this.#code = await minifyHTML(this.#code, {
-        collapseWhitespace: true,
-        minifyJS: minifyJS,
-        minifyCSS: minifyCSS,
-        html5: true,
-        removeComments: true,
-        useShortDoctype: true,
-        sortAttributes: true,
-        sortClassName: true,
-      });
-    } catch (error) {
-      console.error(`Error minifying: ${src}`);
-      throw error;
-    }
-
-    // Write processed page to output directory
-    const outPath = join(outDir, this.#outPathname);
-    console.log(`Writing HTML to ${outPath}`);
-    await Bun.write(outPath, this.#code);
-  }
-
-  /**
-   * Gets the configuration object for the page.
-   * Used for manifest generation and build state tracking.
-   *
-   * @returns {{mtime: number, assets: Array}} The page configuration object:
-   *   - mtime: The modification time
-   *   - assets: The page assets
-   */
-  getConfig() {
-    return {
-      mtime: this.#mtime,
-      assets: this.#assets,
-    };
-  }
-}
-
-/**
- * Removes unused files from the output directory.
- * Compares current build artifacts with existing files and removes orphans.
- *
- * @param {string} outDir - The output directory
- * @param {Array} pages - All pages in the project
- * @param {Object} allAssets - All assets in the project
- * @returns {Promise<void>}
- */
-export async function cleanup(outDir, pages, allAssets) {
-  // Build set of files that should be kept
-  const keepFiles = new Set();
-
-  // Add all asset output files to keep set
-  for (const asset of Object.values(allAssets))
-    if (asset.outPathname) keepFiles.add(join(outDir, asset.outPathname));
-
-  // Add all page output files to keep set
-  for (const page of pages) keepFiles.add(join(outDir, page.outPathname));
-
-  /**
-   * Recursively prunes directories and removes unused files.
-   * Returns list of files to remove and count of files to keep.
-   *
-   * @param {string} dir - The directory to prune
-   * @returns {Promise<{removeFiles: Array, keepCount: number}>} Pruning results
-   */
-  async function pruneDir(dir) {
-    const entries = await readdir(dir, { withFileTypes: true });
-    let keepCount = 0;
-    let removeFiles = [];
-
-    for (const entry of entries) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        // Recursively process subdirectories
-        const { removeFiles: subRemoveFiles, keepCount: subKeepCount } =
-          await pruneDir(path);
-
-        if (!subKeepCount) {
-          // Remove empty directories
-          await rmdir(path);
-        } else {
-          keepCount += subKeepCount;
-          removeFiles.push(...subRemoveFiles);
-        }
-      } else if (!keepFiles.has(path)) {
-        // Mark unused files for removal
-        removeFiles.push(path);
-      } else {
-        // Count files that should be kept
-        ++keepCount;
-      }
-    }
-
-    return { removeFiles, keepCount };
-  }
-
-  // Execute cleanup and remove unused files
-  const { removeFiles } = await pruneDir(outDir);
-  await Promise.all(removeFiles.map((path) => Bun.file(path).delete()));
-}
-
-/**
- * Loads the build manifest from the specified path.
- * Returns cached build state or creates new manifest if file doesn't exist.
- *
- * @param {string} manifestPath - The path to the manifest file
- * @returns {Promise<{version: string, pages: Object, assets: Object}>}
- *   The manifest object with version, pages, and assets
- */
-async function loadManifest(manifestPath) {
-  return Bun.file(manifestPath)
-    .text()
-    .then(JSON.parse)
-    .catch(() => {
-      // If parsing fails, return empty manifest
-      return { version: '', pages: {}, assets: {} };
+  for (const [selector, attribute] of Object.entries(assetAttributes))
+    rewriter.on(selector, {
+      async element(element) {
+        const value = element.getAttribute(attribute);
+        const rewritten = await rewriteUrl(value);
+        if (rewritten !== value) element.setAttribute(attribute, rewritten);
+      },
     });
-}
 
-/**
- * Bundles and processes all assets and pages in the source directory.
- * Writes output files, updates the manifest, and cleans up unused files.
- *
- * @param {string} srcDir - The source directory
- * @param {string} outDir - The output directory
- * @param {boolean} [force=false] - If true, forces a full rebuild
- * @returns {Promise<void>}
- */
-export async function bundle(srcDir, outDir, force = false) {
-  const basenameDir = basename(srcDir);
-  const dstDir = join(outDir, basenameDir);
-  if (!(await exists(outDir))) await mkdir(outDir);
-  if (!(await exists(dstDir))) await mkdir(dstDir);
+  if (!php) {
+    rewriter.onDocument({
+      async comments(comment) {
+        const include = comment.text.match(
+          /^#include\s+virtual=["'](\/(?!\/)[^"']+)["']\s*$/,
+        );
+        if (!include) return;
+        const next = new URL(include[1], siteOrigin).pathname;
+        if (chain.includes(next) || next === pathname)
+          throw new Error(
+            `Recursive SSI include: ${[...chain, pathname, next].join(' → ')}`,
+          );
+        const fragment = await renderPage(src, next, asset, [
+          ...chain,
+          pathname,
+        ]);
+        for (const reference of fragment.references) references.add(reference);
+        comment.replace(fragment.html, { html: true });
+      },
+    });
 
-  // Load previous build state for incremental builds
-  const manifestPath = join(outDir, 'bun', `${basenameDir}.manifest.json`);
-  const manifest = await loadManifest(force ? '' : manifestPath);
-
-  /**
-   * Recursively finds all pages and files in the source directory.
-   * Separates HTML/PHP pages from other asset files for different processing.
-   *
-   * @param {string} dir - The directory to search
-   * @returns {Promise<[Array<PageBuilder>, Array<string>]>}
-   *   Array containing [pages, files]
-   */
-  async function findPagesAndFiles(dir) {
-    const entries = await readdir(dir, { withFileTypes: true });
-    let pages = [];
-    let files = [];
-
-    for (const entry of entries) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        // Recursively scan subdirectories
-        const [subPages, subFiles] = await findPagesAndFiles(path);
-        pages.push(...subPages);
-        files.push(...subFiles);
-        continue;
-      }
-
-      // Convert file path to web-relative pathname
-      const pathname = `/${posixPath(relative(srcDir, path))}`;
-      if (/\.(s?html|php)$/.test(entry.name)) {
-        // Create PageBuilder for HTML/PHP files
-        const { mtime: mtime_ = 0, assets: assets_ = [] } =
-          manifest.pages[pathname] || {};
-        pages.push(new PageBuilder(pathname, mtime_, assets_));
-      } else if (
-        /(\.htaccess|favicon.*\.(?:ico|jpeg|png|svg))$/.test(entry.name)
-      ) {
-        // Track special files that need processing
-        files.push(pathname);
-      }
-    }
-
-    return [pages, files];
+    let script = '';
+    rewriter.on(
+      'script:not([src]):not([type]), script[type="module"]:not([src]), script[type="text/javascript"]:not([src])',
+      {
+        async text(chunk) {
+          script += chunk.text;
+          if (!chunk.lastInTextNode) {
+            chunk.remove();
+            return;
+          }
+          const source = script.trim();
+          script = '';
+          if (!source) return;
+          let code = inlineScript.transformSync(source);
+          for (const { path } of inlineScript.scanImports(code)) {
+            const rewritten = await rewriteUrl(path);
+            if (rewritten !== path)
+              code = code.replaceAll(
+                JSON.stringify(path),
+                JSON.stringify(rewritten),
+              );
+          }
+          chunk.replace(
+            code.replace(/<\/script/gi, (tag) => tag.replace('/', '\\/')),
+            { html: true },
+          );
+        },
+      },
+    );
   }
 
-  // Discover all pages and special files in source directory
-  const [pages, files] = await findPagesAndFiles(srcDir);
-  // Populate all pages with content and extract dependencies
-  await Promise.all(pages.map((page) => page.populate(srcDir)));
+  const html = await rewriter.transform(new Response(Bun.file(path))).text();
+  return { html, references: [...references] };
+}
 
-  // Initialize new manifest for this build
+async function replaceSite(candidate, destination, previous) {
+  try {
+    await rename(destination, previous);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  try {
+    await rename(candidate, destination);
+  } catch (error) {
+    try {
+      await rename(previous, destination);
+    } catch (restoreError) {
+      if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(restoreError.code))
+        throw new AggregateError(
+          [error, restoreError],
+          'Could not restore the previous site',
+          { cause: restoreError },
+        );
+    }
+    throw error;
+  }
+}
+
+export async function bundle(src, out) {
   const version = await Version.load(globalThis.path.versionPath);
-  const newManifest = { version: version.toString(), pages: {}, assets: {} };
+  const name = basename(src);
+  await mkdir(out, { recursive: true });
+  const work = await mkdtemp(join(out, '.site-'));
+  const candidate = join(work, name);
+  const manifest = { version: version.toString(), pages: {}, assets: {} };
+  const published = new Map();
 
-  // Collect all unique asset pathnames from pages and special files
-  const allAssetPathnames = new Set(files);
-  for (const page of pages)
-    for (const asset of page.assets) allAssetPathnames.add(asset.pathname);
+  function asset(pathname) {
+    if (!published.has(pathname)) published.set(pathname, buildAsset(pathname));
+    return published.get(pathname);
+  }
 
-  // Process all assets in parallel
-  const allAssets = {};
-  await Promise.all(
-    allAssetPathnames.values().map(async (pathname) => {
-      // Get cached asset info from previous build
-      const { mtime: mtime_ = 0, outname: outfile_ = '' } =
-        manifest.assets[pathname] || {};
-      const asset = new Asset(pathname, mtime_, outfile_);
-      // Build asset (minify, hash, write to output)
-      await asset.build(srcDir, dstDir);
-      // Store asset config in new manifest
-      newManifest.assets[pathname] = asset.getConfig();
-      allAssets[pathname] = asset;
-    }),
-  );
+  const externalImages = {
+    name: 'portfolio-images',
+    setup(build) {
+      // Bun embeds CSS images by default. Keep the sprite separately cacheable.
+      build.onResolve(
+        { filter: /\.(?:ico|jpeg|jpg|png|svg|webp)(?:[?#]|$)/i },
+        async (args) => {
+          if (args.resolveDir === '' || /^(?:[\w+.-]+:|\/\/)/.test(args.path))
+            return;
+          const [, path, suffix] = args.path.match(/^([^?#]+)(.*)$/);
+          const file =
+            path.startsWith('/') ?
+              join(src, path)
+            : resolve(args.resolveDir, path);
+          const pathname = sitePath(src, file);
+          if (pathname.startsWith('/../')) return;
+          return { path: (await asset(pathname)) + suffix, external: true };
+        },
+      );
+    },
+  };
 
-  // Build all pages in parallel (process SSI, update references, minify)
-  await Promise.all(
-    pages.map((page) => {
-      // Store page config in new manifest
-      newManifest.pages[page.pathname] = page.getConfig();
-      return page.build(srcDir, dstDir, manifest, allAssets);
-    }),
-  );
+  async function buildAsset(pathname) {
+    const file = join(src, pathname);
+    const extension = extname(file);
+    const bundledExtension = bundles.get(extension);
+    if (bundledExtension) {
+      const { outputs } = await Bun.build({
+        entrypoints: [file],
+        root: src,
+        outdir: candidate,
+        target: 'browser',
+        minify: true,
+        naming: '[dir]/[hash].min.[ext]',
+        publicPath: '/',
+        plugins: [externalImages],
+      });
+      const entry = outputs.find(({ path }) =>
+        path.endsWith('.min' + bundledExtension),
+      );
+      return sitePath(candidate, entry.path);
+    }
 
-  // Clean up unused files and update manifest if any pages changed
-  if (pages.some((page) => page.hasChange)) {
-    console.log('Cleaning up unused files...');
-    await cleanup(dstDir, pages, allAssets);
+    const input = Bun.file(file);
+    if (publicFiles.match(pathname.slice(1))) {
+      const data =
+        basename(file) === '.htaccess' ?
+          (await input.text()).replaceAll('.shtml', '.html')
+        : input;
+      await Bun.write(join(candidate, pathname), data);
+      return pathname;
+    }
 
-    // Write updated manifest to track build state
-    console.log(`Writing manifest to ${manifestPath}`);
-    await Bun.write(manifestPath, JSON.stringify(newManifest, null, 2));
-    console.log('Manifest updated.');
+    const hash = new Bun.CryptoHasher('sha256');
+    for await (const chunk of input.stream()) hash.update(chunk);
+    const built =
+      dirname(pathname).replace(/\\/g, '/') +
+      '/' +
+      hash.digest('hex').slice(0, 8) +
+      extension;
+    await Bun.write(join(candidate, built), input);
+    return built;
+  }
+
+  try {
+    for (const file of Array.from(
+      publicFiles.scanSync({ cwd: src, dot: true }),
+    ).sort())
+      await asset('/' + file.split(sep).join('/'));
+    for (const file of Array.from(pages.scanSync({ cwd: src })).sort()) {
+      if (basename(file).startsWith('_')) continue;
+      const pathname = '/' + file.split(sep).join('/');
+      const page = await renderPage(src, pathname, asset);
+      const output = pathname.replace(/\.shtml$/, '.html');
+      await Bun.write(join(candidate, output), page.html);
+      manifest.pages[pathname] = { output, assets: page.references };
+    }
+    for (const pathname of Array.from(published.keys()).sort())
+      manifest.assets[pathname] = await published.get(pathname);
+
+    await replaceSite(candidate, join(out, name), join(work, 'previous'));
+    await Bun.write(
+      join(out, 'bun', name + '.manifest.json'),
+      JSON.stringify(manifest, null, 2) + '\n',
+    );
+  } finally {
+    await rm(work, { force: true, recursive: true });
   }
 }

@@ -56,7 +56,7 @@ def fixture_layers(missing=None):
     old_php = WEB + "en/contact/contact-form-submit.php"
     lower = {
         old_php: b"retired fixture file",
-        "etc/nginx/nginx.conf": b"# superseded fixture config\n",
+        "etc/portfolio/envoy.yaml": b"# superseded fixture config\n",
         WEB + "index.html": page("en", ""),
         WEB + "404.html": page("en", ""),
         WEB + "favicon.ico": b"fixture icon",
@@ -67,9 +67,12 @@ def fixture_layers(missing=None):
     }
     upper = {
         WEB + "en/contact/.wh.contact-form-submit.php": b"",
-        "etc/nginx/nginx.conf": (CI / "nginx/static.conf").read_bytes(),
-        "etc/nginx/http.conf": (CI / "nginx/http.conf").read_bytes(),
-        "etc/nginx/server.conf": (CI / "nginx/server.conf").read_bytes(),
+        "etc/portfolio/envoy.yaml": (CI / "envoy/envoy.yaml").read_bytes(),
+        "etc/portfolio/lighttpd.conf": (CI / "envoy/lighttpd.conf").read_bytes(),
+        "usr/local/bin/portfolio-start": (CI / "envoy/start.sh").read_bytes(),
+        "usr/local/bin/envoy": b"fixture proxy",
+        "usr/sbin/lighttpd": b"fixture origin",
+        "usr/bin/tini": b"fixture init",
     }
     for index, lang in enumerate(("en", "fr")):
         for name, titles in PAGES.items():
@@ -114,7 +117,8 @@ class Archive:
             "os": "linux",
             "config": {
                 "User": "65532:65532",
-                "Entrypoint": ["/usr/sbin/nginx"],
+                "Entrypoint": ["/usr/bin/tini", "--", "/usr/local/bin/portfolio-start"],
+                "Cmd": ["/etc/portfolio/lighttpd.conf"],
                 "ExposedPorts": {"8080/tcp": {}},
             },
             "rootfs": {"type": "layers", "diff_ids": diff_ids},
@@ -225,11 +229,11 @@ class VerifyStaticImage(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(PHOTO_PATH, result.stderr)
 
-    def test_refuses_superseded_nginx_config(self):
-        digest = image_fixture(self.archive, missing="etc/nginx/nginx.conf")
+    def test_refuses_superseded_envoy_config(self):
+        digest = image_fixture(self.archive, missing="etc/portfolio/envoy.yaml")
         result = self.verify(digest)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("/etc/nginx/nginx.conf differs from ci/nginx/static.conf", result.stderr)
+        self.assertIn("/etc/portfolio/envoy.yaml differs from ci/envoy/envoy.yaml", result.stderr)
 
     def test_refuses_php_left_in_effective_root(self):
         digest = image_fixture(self.archive, missing=WEB + "en/contact/.wh.contact-form-submit.php")
@@ -365,38 +369,11 @@ class VerifyStaticImage(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("expected exactly one OCI image manifest", result.stderr)
 
-    def test_verify_files_enforces_dual_stack_nginx_listeners(self):
-        lower, upper = fixture_layers()
-        root = Path(self.archive.parent) / "rootfs"
-        for layer in (lower, upper):
-            for name, content in layer.items():
-                if Path(name).name.startswith(".wh."):
-                    target = root / Path(name).parent / Path(name).name.removeprefix(".wh.")
-                    if target.exists():
-                        target.unlink()
-                    continue
-                target = root / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(content)
-        evidence = verify_static_image.verify_files(root, multi_platform=True)
-        self.assertIn("/etc/nginx/server.conf", evidence)
-
-        # Dual-index mode refuses an IPv4-only server.conf; legacy single-manifest mode accepts
-        # the exact pre-IPv6 server.conf while still refusing arbitrary edits.
-        server_conf = root / "etc/nginx/server.conf"
-        ipv4_only = server_conf.read_text(encoding="utf-8").replace("listen [::]:8080;\n", "")
-        self.assertNotIn("listen [::]:8080;", ipv4_only)
-        server_conf.write_text(ipv4_only, encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, r"differs from ci/nginx/server\.conf"):
-            verify_static_image.verify_files(root, multi_platform=True)
-        legacy_evidence = verify_static_image.verify_files(root, multi_platform=False)
-        self.assertEqual(
-            legacy_evidence["/etc/nginx/server.conf"],
-            hashlib.sha256(ipv4_only.encode("utf-8")).hexdigest(),
-        )
-        server_conf.write_text(ipv4_only + "# unauthorized drift\n", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, r"differs from ci/nginx/server\.conf"):
-            verify_static_image.verify_files(root, multi_platform=False)
+    def test_refuses_modified_origin_config(self):
+        digest = image_fixture(self.archive, missing="etc/portfolio/lighttpd.conf")
+        result = self.verify(digest)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("/etc/portfolio/lighttpd.conf", result.stderr)
 
 
 if __name__ == "__main__":

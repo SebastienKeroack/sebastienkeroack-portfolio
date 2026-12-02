@@ -1,0 +1,62 @@
+overload_manager:
+  resource_monitors:
+    - name: envoy.resource_monitors.global_downstream_max_connections
+      typed_config:
+        '@type': type.googleapis.com/envoy.extensions.resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig
+        max_active_downstream_connections: 1024
+static_resources:
+  listeners:
+    - name: public
+      address:
+        socket_address: { address: '::', port_value: 8080, ipv4_compat: true }
+      per_connection_buffer_limit_bytes: 32768
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: portfolio
+                normalize_path: true
+                merge_slashes: true
+                path_with_escaped_slashes_action: REJECT_REQUEST
+                use_remote_address: true
+                access_log:
+                  - name: envoy.access_loggers.stdout
+                    typed_config:
+                      '@type': type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                route_config:
+                  name: portfolio
+                  virtual_hosts:
+                    - name: portfolio
+                      domains: ['*']
+                      request_headers_to_remove: [proxy]
+                      routes:
+                        - match: { safe_regex: { regex: '.*/\..*' } }
+                          direct_response: { status: 403 }
+                        - match: { prefix: / }
+                          route: { cluster: origin, timeout: 60s }
+                http_filters:
+                  - name: envoy.filters.http.compressor
+                    typed_config:
+                      '@type': type.googleapis.com/envoy.extensions.filters.http.compressor.v3.Compressor
+                      response_direction_config:
+                        uncompressible_response_codes: [206]
+                      compressor_library:
+                        name: gzip
+                        typed_config:
+                          '@type': type.googleapis.com/envoy.extensions.compression.gzip.compressor.v3.Gzip
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      '@type': type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  clusters:
+    - name: origin
+      type: STATIC
+      connect_timeout: 1s
+      per_connection_buffer_limit_bytes: 32768
+      load_assignment:
+        cluster_name: origin
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: 127.0.0.1, port_value: 8081 }

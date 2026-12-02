@@ -30,7 +30,9 @@ describe('native producer inputs', () => {
 
       const dockerfile = readFileSync(join(root, 'ci/Dockerfile'), 'utf8');
       expect(dockerfile).toMatch(/^COPY .*\bbun\.lock\b.*$/m);
-      expect(dockerfile).toMatch(/^RUN bun install --frozen-lockfile$/m);
+      expect(dockerfile).toMatch(
+        /^\s*cd \/workspace && bun install --frozen-lockfile --ignore-scripts$/m,
+      );
     },
   );
 
@@ -54,6 +56,34 @@ describe('native aggregates', () => {
   });
 
   afterEach(() => rmSync(fixture, { recursive: true, force: true }));
+
+  test('fix:all runs every fixer in order without a separate runner package', () => {
+    rmSync(join(fixture, 'node_modules'));
+    const fixers = ['fix:eslint', 'fix:prettier', 'fix:phpcs', 'fix:stylelint'];
+    writeFileSync(
+      join(fixture, 'package.json'),
+      JSON.stringify({
+        scripts: {
+          'fix:all': scripts['fix:all'],
+          ...Object.fromEntries(
+            fixers.map((fixer, index) => [
+              fixer,
+              `echo ${fixer} >> executed; exit ${Number(index === 1)}`,
+            ]),
+          ),
+        },
+      }),
+    );
+
+    const result = Bun.spawnSync([process.execPath, 'run', 'fix:all'], {
+      cwd: fixture,
+    });
+    expect(existsSync(join(fixture, 'executed'))).toBe(true);
+    expect(
+      readFileSync(join(fixture, 'executed'), 'utf8').trim().split('\n'),
+    ).toEqual(fixers);
+    expect(result.exitCode).not.toBe(0);
+  });
 
   for (const [aggregate, parts] of [
     ['test:all', ['test:bun', 'test:php']],

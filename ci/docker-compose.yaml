@@ -1,25 +1,37 @@
+x-build: &build
+  context: ..
+  dockerfile: ci/Dockerfile
+
 services:
   backend:
-    image: sebastienkeroack-portfolio-backend:$PROJECT_VERSION
+    image: sebastienkeroack-portfolio-backend:${PROJECT_VERSION}
+    build:
+      <<: *build
+      target: runtime-php
     environment:
-      RECAPTCHA_SECRET_KEY: '$RECAPTCHA_SECRET_KEY'
-      SMTP_HOST: '$SMTP_HOST'
-      SMTP_NAME: '$SMTP_NAME'
-      SMTP_USERNAME: '$SMTP_USERNAME'
-      SMTP_PASSWORD: '$SMTP_PASSWORD'
-      SMTP_CONTACT_RECIPIENT: '$SMTP_CONTACT_RECIPIENT'
+      RECAPTCHA_SECRET_KEY: '${RECAPTCHA_SECRET_KEY}'
+      SMTP_HOST: '${SMTP_HOST}'
+      SMTP_NAME: '${SMTP_NAME}'
+      SMTP_USERNAME: '${SMTP_USERNAME}'
+      SMTP_PASSWORD: '${SMTP_PASSWORD}'
+      SMTP_CONTACT_RECIPIENT: '${SMTP_CONTACT_RECIPIENT}'
+    networks:
+      default:
+        aliases: [portfolio-backend]
     read_only: true
     restart: unless-stopped
-    tmpfs:
-      - /tmp
+    tmpfs: [/tmp]
 
   frontend:
-    depends_on:
-      - backend
-    image: sebastienkeroack-portfolio-frontend:$PROJECT_VERSION
-    ports:
-      - '8080:8080'
+    depends_on: [backend]
+    image: sebastienkeroack-portfolio-frontend:${PROJECT_VERSION}
+    build:
+      <<: *build
+      target: runtime-envoy
+      args:
+        RUN_LINT: '${BUILD_RUN_LINT:-true}'
+        RUN_TESTS: '${BUILD_RUN_TESTS:-true}'
+    ports: ['8080:8080']
     read_only: true
     restart: unless-stopped
-    tmpfs:
-      - /tmp
+    tmpfs: [/tmp]

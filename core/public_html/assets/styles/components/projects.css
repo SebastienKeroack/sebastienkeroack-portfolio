@@ -130,8 +130,45 @@ main {
     position: relative;
     top: -32px;
 
-    > li > img {
+    [data-technology] {
+      background: url('../../images/icons/technology.svg') no-repeat
+        calc(0px - var(--sprite-offset, 0px)) 0;
+      display: inline-block;
       height: 48px;
+      print-color-adjust: exact;
+      width: 48px;
+
+      &[data-technology='python'] {
+        --sprite-offset: 48px;
+      }
+
+      &[data-technology='css3'] {
+        --sprite-offset: 96px;
+      }
+
+      &[data-technology='html5'] {
+        --sprite-offset: 144px;
+      }
+
+      &[data-technology='javascript'] {
+        --sprite-offset: 192px;
+      }
+
+      &[data-technology='php'] {
+        --sprite-offset: 240px;
+      }
+
+      &[data-technology='k8s'] {
+        --sprite-offset: 288px;
+
+        width: 50px;
+      }
+
+      &[data-technology='n8n'] {
+        --sprite-offset: 338px;
+
+        width: 92px;
+      }
     }
   }
 }

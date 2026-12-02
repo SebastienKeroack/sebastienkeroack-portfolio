@@ -1,6 +1,8 @@
 # Local Development on Windows
 
-Use Git Bash for every command in this guide.
+Use Git Bash for every command in this guide. With Docker Desktop running, use
+`bash setup.sh docker` to start the full site at [localhost:8080](http://localhost:8080).
+The steps below install the tools for running checks directly on Windows.
 
 ## 1. Create the local environment file
 
@@ -8,8 +10,6 @@ Use Git Bash for every command in this guide.
 [ ! -f '.env' ] && cp .env.example .env
 source .envrc
 ```
-
-This loads the version variables used by the install commands below.
 
 ## 2. Update Scoop
 
@@ -20,7 +20,7 @@ scoop update -a
 ## 3. Install Bun and JavaScript dependencies
 
 ```bash
-scoop install bun@$BUN_VERSION
+scoop install bun
 bun install
 ```
 
@@ -34,24 +34,23 @@ bun update --latest
 ## 4. Install PHP and enable required extensions
 
 ```bash
-scoop bucket add versions
-scoop install php$PHP_CI_VERSION
-pushd "$USERPROFILE/scoop/apps/php$PHP_CI_VERSION/current"
+scoop install php
+pushd "$USERPROFILE/scoop/apps/php/current"
 cp php.ini-production php.ini
 sed -i 's/^;extension=openssl/extension=openssl/' php.ini
 sed -i 's/^;extension=curl/extension=curl/' php.ini
+sed -i 's/^;extension=mbstring/extension=mbstring/' php.ini
 php --ini
-php -m | rg "openssl|curl"
+php -m | rg "openssl|curl|mbstring"
 popd
 ```
 
-The last command should show both `openssl` and `curl`.
+The last command should show `openssl`, `curl`, and `mbstring`.
 
 ## 5. Install Composer and PHP dependencies
 
 ```bash
-scoop install composer@$PHP_COMPOSER_VERSION
-composer self-update --update-keys
+scoop install composer
 composer install --working-dir "core/php"
 ```
 

@@ -4,7 +4,7 @@ Keep `version.txt` as one strict SemVer 2.0.0 line (`vMAJOR.MINOR.PATCH[-(alpha|
 
 ## Repository map
 
-- `ci/` holds container recipes, Nginx/PHP/Kubernetes configs, version helper, and static-image verification scripts and tests.
+- `ci/` holds container recipes, Envoy/Lighttpd/PHP/Kubernetes configs, version helper, and static-image verification scripts and tests.
 - `core/` holds the Bun build/test toolchain (`core/bun/`), PHP backend (`core/php/`), and multilingual site sources (`core/public_html/`).
 - `docs/` holds local development documentation.
 - `third_party/keroack/infra/` pins the shared Infra policy and validation engine.

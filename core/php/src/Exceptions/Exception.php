@@ -16,6 +16,7 @@
 namespace SKPortfolio\Exceptions;
 
 use SKPortfolio\Lang;
+use Throwable;
 
 class Exception extends \Exception {
   /**
@@ -29,7 +30,7 @@ class Exception extends \Exception {
   public function __construct(
     string $key,
     int $code = 0,
-    Throwable $previous = null,
+    ?Throwable $previous = null,
   ) {
     parent::__construct(Lang::get($key), $code, $previous);
   }

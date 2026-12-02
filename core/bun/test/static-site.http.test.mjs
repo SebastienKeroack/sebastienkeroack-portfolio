@@ -72,6 +72,8 @@ const rows = [
   ],
   ['/en/', 200, undefined, enAbout, [refresh]],
   ['/fr/', 200, undefined, frAbout, [refresh]],
+  ['/en/projects', 301, '/en/projects/'],
+  ['/fr/contact', 301, '/fr/contact/'],
   ['/en/about.html', 308, '/en/about'],
   ['/fr/about.html', 308, '/fr/about'],
   ['/en/experience/experience.html', 308, '/en/experience/'],
@@ -138,6 +140,61 @@ describe.skipIf(!base)('the static profile', () => {
         expect(headings).toContain(heading);
       }
     });
+
+  test('shares a single cached technology sprite across both languages', async () => {
+    const sprites = [];
+    for (const lang of ['en', 'fr']) {
+      const page = await fetch(new URL(`/${lang}/projects/`, base));
+      const labels = new Set();
+      const stylesheets = [];
+      let separateIconCount = 0;
+      new globalThis.HTMLRewriter()
+        .on('.project-container > ul [role="img"]', {
+          element(icon) {
+            labels.add(icon.getAttribute('aria-label'));
+          },
+        })
+        .on('.project-container > ul img', {
+          element() {
+            separateIconCount++;
+          },
+        })
+        .on('link[rel="stylesheet"]', {
+          element(link) {
+            stylesheets.push(link.getAttribute('href'));
+          },
+        })
+        .transform(await page.text());
+      expect([...labels].sort()).toEqual([
+        'C++',
+        'CSS3',
+        'HTML5',
+        'JavaScript',
+        'PHP',
+        'Python',
+        'k8s',
+        'n8n',
+      ]);
+      expect(separateIconCount).toBe(0);
+
+      const images = new Set();
+      for (const href of stylesheets) {
+        const css = await fetch(new URL(href, page.url));
+        expect(css.status).toBe(200);
+        for (const [, url] of (await css.text()).matchAll(
+          /url\(["']?([^"')]+\.svg)["']?\)/g,
+        ))
+          images.add(new URL(url, css.url).pathname);
+      }
+      expect(images.size).toBe(1);
+      sprites.push([...images][0]);
+    }
+    expect(sprites[0]).toBe(sprites[1]);
+    const sprite = await fetch(new URL(sprites[0], base));
+    expect(sprite.status).toBe(200);
+    expect(sprite.headers.get('content-type')).toContain('image/svg+xml');
+    expect(sprite.headers.get('cache-control')).toContain('immutable');
+  });
 
   for (const path of ['/en/about', '/fr/about'])
     test(`serves every asset of ${path} as immutable`, async () => {

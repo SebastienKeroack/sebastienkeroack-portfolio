@@ -52,7 +52,6 @@ class ReCAPTCHAV2 extends Form {
     curl_setopt($ch, CURLOPT_URL, $url);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     $contents = curl_exec($ch);
-    curl_close($ch);
     $result = json_decode($contents);
     if (json_last_error() !== JSON_ERROR_NONE || !$result->success) {
       throw new Exception('invalid_captcha');
