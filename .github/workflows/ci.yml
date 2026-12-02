@@ -51,35 +51,17 @@ jobs:
           php-version: ${{ steps.tools.outputs.php }}
           tools: composer:${{ steps.tools.outputs.composer }}
 
-      - name: Cache Bun downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ steps.tools.outputs.bun }}-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-bun-${{ steps.tools.outputs.bun }}-
-
-      - name: Locate Composer cache
-        id: composer-cache
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Composer downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-${{ hashFiles('core/php/composer.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-composer-
-
+      # Estate jobs keep dependency caches private to the run.
       - name: Install Bun dependencies
         shell: bash
+        env:
+          BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bun-cache
         run: bun ci --ignore-scripts
 
       - name: Install Composer dependencies
         shell: bash
+        env:
+          COMPOSER_CACHE_DIR: ${{ runner.temp }}/composer-cache
         run: |
           set -euo pipefail
           composer install \
