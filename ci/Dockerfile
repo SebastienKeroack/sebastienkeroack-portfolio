@@ -72,22 +72,30 @@ COPY core/public_html core/public_html
 RUN if [ "${RUN_LINT}" = "true" ]; then bun --bun run lint:all; fi
 RUN if [ "${RUN_TESTS}" = "true" ]; then bun --bun run test:all; fi
 
-FROM ${ORIGIN_IMAGE} AS origin-debs
+FROM ${ORIGIN_IMAGE} AS origin
+FROM --platform=$BUILDPLATFORM ${ORIGIN_IMAGE} AS origin-debs
 
-RUN sed -Ei 's@^URIs: http://deb.debian.org/(.*)@URIs: http://snapshot.debian.org/archive/\1/20261123T000000Z/@' /etc/apt/sources.list.d/debian.sources \
+ARG TARGETARCH
+RUN --mount=from=origin,source=/var/lib/dpkg/status,target=/target-status \
+  sed -Ei 's@^URIs: http://deb.debian.org/(.*)@URIs: http://snapshot.debian.org/archive/\1/20261123T000000Z/@' /etc/apt/sources.list.d/debian.sources \
   && rm /etc/apt/apt.conf.d/docker-clean \
-  && apt-get -o Acquire::Check-Valid-Until=false update \
-  && apt-get install -y --download-only --no-install-recommends lighttpd tini \
+  && apt-get -o APT::Architecture="$TARGETARCH" -o Acquire::Check-Valid-Until=false update \
+  && apt-get -o APT::Architecture="$TARGETARCH" -o Dir::State::status=/target-status \
+    install -y --download-only --no-install-recommends lighttpd tini \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt/*
 
-FROM ${ORIGIN_IMAGE} AS frontend
+FROM origin AS frontend
+
+# Preserve the binary and directory timestamps across release epochs.
+RUN --mount=from=envoy,source=/usr/local/bin/envoy,target=/envoy \
+  install -p /envoy /usr/local/bin/envoy \
+  && touch -r /envoy /usr/local/bin
 
 ARG SOURCE_DATE_EPOCH
 RUN --mount=from=origin-debs,source=/var/cache/apt/archives,target=/debs \
   dpkg --install /debs/*.deb \
   && rm -rf /var/log/apt/* /var/log/dpkg.log
 
-COPY --from=envoy /usr/local/bin/envoy /usr/local/bin/envoy
 COPY ci/envoy/envoy.yaml ci/envoy/lighttpd.conf /etc/portfolio/
 COPY --chmod=0755 ci/envoy/start.sh /usr/local/bin/portfolio-start
 

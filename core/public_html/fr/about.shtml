@@ -51,8 +51,12 @@
     <main>
       <div>
         <div id="author-card">
-          <img alt="Fôret" src="/assets/images/backgrounds/forest-1920x1280.jpeg">
-          <img alt="Sébastien Kéroack" class="rounded" src="/assets/images/authors/author-800x800.jpeg">
+          <img alt="Fôret" src="/assets/images/backgrounds/forest-480w.webp"
+            srcset="/assets/images/backgrounds/forest-480w.webp 480w, /assets/images/backgrounds/forest-768w.webp 768w, /assets/images/backgrounds/forest-1536w.webp 1536w"
+            sizes="(max-width: 1023.98px) max(355px, 50vw), 355px" width="480" height="320">
+          <img alt="Sébastien Kéroack" class="rounded" src="/assets/images/authors/author-200w.webp"
+            srcset="/assets/images/authors/author-200w.webp 200w, /assets/images/authors/author-400w.webp 400w, /assets/images/authors/author-600w.webp 600w"
+            sizes="200px" width="200" height="200">
           <h1>
             Sébastien
             <br>
@@ -88,7 +92,10 @@
             </a>
           </nav>
         </div>
-        <img alt="code QR" class="show-on-print" src="/assets/images/qr-codes/sebastienkeroack-dot-com-238x238.jpeg">
+        <picture class="show-on-print">
+          <source media="print" srcset="/assets/images/qr-codes/sebastienkeroack-dot-com-238x238.jpeg">
+          <img alt="code QR" src="data:," width="238" height="238">
+        </picture>
       </div>
       <div id="author-bio">
         <h3 class="try-fade-in">Allo</h3>

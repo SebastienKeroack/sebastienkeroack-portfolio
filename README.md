@@ -43,7 +43,9 @@ cache when configured), verify the full OCI archive closure (`oci-layout`,
 blobs), write `images-receipt.json`, and upload both `static.oci.tar` and
 `images-receipt.json`. Dispatching the workflow with
 `verify_reproducibility=true` runs an additional uncached rebuild and requires
-matching index digests. To replay the producer step locally with synthetic
+matching index digests. The image uses the timestamp of the latest commit that
+changed a declared build input. The receipt identifies the checked-out commit.
+To replay the producer step locally with synthetic
 archives and no real build, run `python3 -B -m unittest -v ci.test_build_image`
 with yq and the workflow's shell tools on `PATH`.
 

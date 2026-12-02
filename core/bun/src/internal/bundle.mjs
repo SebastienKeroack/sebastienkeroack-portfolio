@@ -63,6 +63,25 @@ async function renderPage(src, pathname, asset, chain = []) {
       },
     });
 
+  rewriter.on('img[srcset], source[srcset]', {
+    async element(element) {
+      const srcset = element.getAttribute('srcset');
+      let rewritten = '';
+      let end = 0;
+      // A URL can contain commas. Only a trailing comma separates candidates.
+      for (const match of srcset.matchAll(
+        /(?:^|(?<=,))[\t\n\f\r ]*([^,\t\n\f\r ][^\t\n\f\r ]*)/g,
+      )) {
+        const url = match[1].replace(/,+$/, '');
+        const start = match.index + match[0].length - match[1].length;
+        rewritten += srcset.slice(end, start) + (await rewriteUrl(url));
+        end = start + url.length;
+      }
+      rewritten += srcset.slice(end);
+      if (rewritten !== srcset) element.setAttribute('srcset', rewritten);
+    },
+  });
+
   if (!php) {
     rewriter.onDocument({
       async comments(comment) {

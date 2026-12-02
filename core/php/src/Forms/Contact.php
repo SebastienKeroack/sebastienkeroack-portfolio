@@ -15,7 +15,6 @@
 
 namespace SKPortfolio\Forms;
 
-use PHPMailer\PHPMailer\SMTP;
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception as PHPMailerException;
 use SKPortfolio\Exceptions\Exception;
@@ -80,34 +79,29 @@ final class Contact extends ReCAPTCHAV2 {
     return $this->inputs[$key];
   }
 
-  /**
-   * Submits the form and handles the reCAPTCHA validation and email sending.
-   */
   public function submit(): void {
     if ($this->anyError()) {
       return;
     }
 
-    $mail = $this->getMailer();
+    $mail = null;
     try {
       parent::submit();
+      $mail = $this->getMailer();
       $this->sendFormToWebmaster($mail);
       $mail->clearAddresses();
       $mail->clearReplyTos();
       $this->sendConfirmationToUser($mail);
       $this->result = Lang::get('mail_delivered');
-    } catch (\Exception | Exception | PHPMailerException $e) {
+    } catch (Exception $e) {
       $this->errors[] = $e->getMessage();
+    } catch (\Exception) {
+      $this->errors[] = Lang::get('mail_delivery_failed');
     } finally {
-      $mail->SmtpClose();
+      $mail?->smtpClose();
     }
   }
 
-  /**
-   * Initializes and configures the PHPMailer instance.
-   *
-   * @return PHPMailer The configured PHPMailer instance.
-   */
   private function getMailer(): PHPMailer {
     $mail = new PHPMailer(true);
     $mail->setLanguage(
@@ -116,7 +110,9 @@ final class Contact extends ReCAPTCHAV2 {
     );
     $mail->setFrom($_ENV['SMTP_USERNAME'], $_ENV['SMTP_NAME']);
     $mail->isSMTP();
-    //$mail->SMTPDebug = SMTP::DEBUG_SERVER;
+    $mail->SMTPKeepAlive = true;
+    $mail->Timeout = 8;
+    $mail->getSMTPInstance()->Timelimit = $mail->Timeout;
     $mail->SMTPAuth = true;
     $mail->SMTPSecure = 'ssl';
     $mail->Username = $_ENV['SMTP_USERNAME'];

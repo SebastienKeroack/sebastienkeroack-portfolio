@@ -21,6 +21,10 @@ WEB = "var/www/public_html/"
 OCI = "application/vnd.oci.image."
 PHOTO = b"fixture photo"
 PHOTO_PATH = f"assets/{hashlib.sha256(PHOTO).hexdigest()[:8]}.jpeg"
+PORTRAIT = b"fixture portrait"
+PORTRAIT_PATH = f"assets/{hashlib.sha256(PORTRAIT).hexdigest()[:8]}.webp"
+COVER = b"fixture cover"
+COVER_PATH = f"assets/{hashlib.sha256(COVER).hexdigest()[:8]}.webp"
 PAGES = {
     "about.html": ("SOFTWARE DEVELOPER", "DÉVELOPPEUR LOGICIEL"),
     "404.html": (
@@ -64,6 +68,8 @@ def fixture_layers(missing=None):
         WEB + "assets/example.min.css": b"body {}",
         WEB + "assets/example.min.js": b"export {};",
         WEB + PHOTO_PATH: PHOTO,
+        WEB + PORTRAIT_PATH: PORTRAIT,
+        WEB + COVER_PATH: COVER,
     }
     upper = {
         WEB + "en/contact/.wh.contact-form-submit.php": b"",
@@ -78,7 +84,9 @@ def fixture_layers(missing=None):
         for name, titles in PAGES.items():
             heading = f"<h1>{titles[index]}</h1>"
             if name == "about.html":
-                heading = f'<h1>Portfolio</h1><h2>{titles[index]}</h2><img src="/{PHOTO_PATH}">'
+                heading = (f'<h1>Portfolio</h1><h2>{titles[index]}</h2><picture>'
+                           f'<source srcset="data:image/webp;base64,AAAA 1x, /{COVER_PATH} 2x">'
+                           f'<img src="/{PHOTO_PATH}" srcset="/{PORTRAIT_PATH} 400w"></picture>')
             if name == "contact/contact.html":
                 heading += '<form id="contact-form"></form>'
             head = ('<link rel="stylesheet" href="/assets/example.min.css">'
@@ -216,6 +224,8 @@ class VerifyStaticImage(unittest.TestCase):
         self.assertEqual(evidence["platform"], "linux/amd64")
         self.assertIn("/" + WEB + "fr/projects/projects.html", evidence["files_sha256"])
         self.assertEqual(evidence["files_sha256"]["/" + WEB + PHOTO_PATH], hashlib.sha256(PHOTO).hexdigest())
+        self.assertIn("/" + WEB + PORTRAIT_PATH, evidence["files_sha256"])
+        self.assertIn("/" + WEB + COVER_PATH, evidence["files_sha256"])
 
     def test_refuses_missing_french_projects(self):
         digest = image_fixture(self.archive, missing=WEB + "fr/projects/projects.html")
@@ -228,6 +238,35 @@ class VerifyStaticImage(unittest.TestCase):
         result = self.verify(digest)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(PHOTO_PATH, result.stderr)
+
+    def test_requires_each_responsive_image_candidate(self):
+        for path in (PORTRAIT_PATH, COVER_PATH):
+            with self.subTest(path=path):
+                digest = image_fixture(self.archive, missing=WEB + path)
+                result = self.verify(digest)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(path, result.stderr)
+
+    def test_accepts_about_images_served_entirely_as_webp(self):
+        lower, upper = fixture_layers(missing=WEB + PHOTO_PATH)
+        for lang in ("en", "fr"):
+            name = f"{WEB}{lang}/about.html"
+            upper[name] = upper[name].replace(PHOTO_PATH.encode(), PORTRAIT_PATH.encode())
+        archive = Archive()
+        descriptor = archive.image(lower, upper)
+        archive.write(self.archive, descriptor)
+        result = self.verify(descriptor["digest"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_refuses_responsive_image_with_mismatched_fingerprint(self):
+        lower, upper = fixture_layers()
+        lower[WEB + COVER_PATH] = b"altered cover"
+        archive = Archive()
+        descriptor = archive.image(lower, upper)
+        archive.write(self.archive, descriptor)
+        result = self.verify(descriptor["digest"])
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(f"image name does not match its bytes: /{COVER_PATH}", result.stderr)
 
     def test_refuses_superseded_envoy_config(self):
         digest = image_fixture(self.archive, missing="etc/portfolio/envoy.yaml")

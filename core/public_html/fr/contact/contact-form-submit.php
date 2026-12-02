@@ -4,7 +4,7 @@
 
 <?php
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' && IN_PRODUCTION) {
-  header('Location: /fr/contact');
+  header('Location: /fr/contact/');
   exit();
 }
 

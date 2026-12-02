@@ -63,3 +63,42 @@ test('publishes and refreshes one hashed sprite from a shared stylesheet', async
     await rm(work, { recursive: true, force: true });
   }
 });
+
+test('publishes image candidates from img and source srcset attributes', async () => {
+  const scratch = join(globalThis.root, '.cache', 'bundle-tests');
+  await mkdir(scratch, { recursive: true });
+  const work = await mkdtemp(join(scratch, 'srcset-'));
+  const src = join(work, 'public_html');
+  const out = join(work, 'build');
+  const site = join(out, 'public_html');
+  const paths = [
+    '/assets/small.webp',
+    '/assets/large.webp',
+    '/assets/print.jpeg',
+  ];
+  try {
+    for (const path of paths) await Bun.write(join(src, path), path);
+    await Bun.write(
+      join(src, 'index.html'),
+      '<img src="/assets/small.webp" srcset="/assets/small.webp 416w, /assets/large.webp 768w">' +
+        '<img srcset="data:,/example 1x, /assets/large.webp?v=a,b 2x">' +
+        '<picture><source media="print" srcset="/assets/print.jpeg"><img src="data:,"></picture>',
+    );
+    await bundle(src, out);
+
+    const html = await Bun.file(join(site, 'index.html')).text();
+    const [small, large, print] = paths.map((path) => {
+      const digest = new Bun.CryptoHasher('sha256').update(path).digest('hex');
+      return `/assets/${digest.slice(0, 8)}.${path.split('.').at(-1)}`;
+    });
+    expect(html).toContain(
+      `src="${small}" srcset="${small} 416w, ${large} 768w"`,
+    );
+    expect(html).toContain(`srcset="data:,/example 1x, ${large}?v=a,b 2x"`);
+    expect(html).toContain(`media="print" srcset="${print}"`);
+    expect(await Bun.file(join(site, large)).text()).toBe(paths[1]);
+    expect(await Bun.file(join(site, print)).text()).toBe(paths[2]);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});

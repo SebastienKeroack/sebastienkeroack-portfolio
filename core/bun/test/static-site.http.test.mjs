@@ -21,6 +21,7 @@ const assetTypes = {
   '.css': 'text/css',
   '.js': 'application/javascript',
   '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
 };
 const post = {
   method: 'POST',
@@ -39,35 +40,35 @@ const followed = new Set(['/', '/en/', '/fr/']);
 // the required body marker (optionally paired with a heading), the substrings
 // the body lacks, the request options.
 const rows = [
-  ['/', 200, undefined, 'content="0; url=/en"'],
+  ['/', 200, undefined, 'content="0; url=/en/"'],
   ['/en/about', 200, null, enAbout, [refresh]],
   ['/fr/about', 200, null, frAbout, [refresh]],
   [
     '/en/experience/',
     200,
     null,
-    [canonical('/en/experience'), 'Professional experience'],
+    [canonical('/en/experience/'), 'Professional experience'],
     [refresh],
   ],
   [
     '/fr/experience/',
     200,
     null,
-    [canonical('/fr/experience'), 'Expérience professionnelle'],
+    [canonical('/fr/experience/'), 'Expérience professionnelle'],
     [refresh],
   ],
   [
     '/en/projects/',
     200,
     null,
-    [canonical('/en/projects'), 'Personal projects'],
+    [canonical('/en/projects/'), 'Personal projects'],
     [refresh],
   ],
   [
     '/fr/projects/',
     200,
     null,
-    [canonical('/fr/projects'), 'Projets personnels'],
+    [canonical('/fr/projects/'), 'Projets personnels'],
     [refresh],
   ],
   ['/en/', 200, undefined, enAbout, [refresh]],
@@ -196,21 +197,86 @@ describe.skipIf(!base)('the static profile', () => {
     expect(sprite.headers.get('cache-control')).toContain('immutable');
   });
 
+  for (const lang of ['en', 'fr']) {
+    test(`links ${lang} navigation directly to the directory routes`, async () => {
+      const page = await fetch(new URL(`/${lang}/contact/`, base));
+      const hrefs = [];
+      let action;
+      new globalThis.HTMLRewriter()
+        .on('header a', {
+          element(link) {
+            hrefs.push(link.getAttribute('href'));
+          },
+        })
+        .on('form#contact-form', {
+          element(form) {
+            action = form.getAttribute('action');
+          },
+        })
+        .transform(await page.text());
+      expect(hrefs).toEqual(
+        ['', '', 'experience/', 'projects/', 'contact/'].map(
+          (directory) => `/${lang}/${directory}`,
+        ),
+      );
+      expect(new URL(action, page.url).pathname).toBe(
+        `/${lang}/contact/contact-form-submit.php`,
+      );
+    });
+
+    test(`defers below-first project covers in ${lang}`, async () => {
+      const page = await fetch(new URL(`/${lang}/projects/`, base));
+      const covers = [];
+      new globalThis.HTMLRewriter()
+        .on('.project-container img', {
+          element(image) {
+            covers.push({
+              loading: image.getAttribute('loading'),
+              srcset: image.getAttribute('srcset'),
+              dimensions: [
+                image.getAttribute('width'),
+                image.getAttribute('height'),
+              ],
+            });
+          },
+        })
+        .transform(await page.text());
+      expect(covers.map(({ loading }) => loading)).toEqual([
+        null,
+        'lazy',
+        'lazy',
+        'lazy',
+        'lazy',
+      ]);
+      for (const { dimensions, srcset } of covers) {
+        expect(dimensions).toEqual(['1024', '1024']);
+        expect(srcset).toMatch(/\.webp 416w, \S+\.webp 768w, \S+\.webp 1024w$/);
+      }
+    });
+  }
+
   for (const path of ['/en/about', '/fr/about'])
     test(`serves every asset of ${path} as immutable`, async () => {
       const page = await fetch(new URL(path, base), {
         redirect: 'manual',
       });
-      // The hashed names the build wrote.
+      const html = await page.text();
+      expect(html).toMatch(
+        /<source media="print" srcset="\/assets\/images\/qr-codes\/[0-9a-f]{8}\.jpeg">/,
+      );
+      expect(html).toMatch(/<img[^>]+src="data:,"[^>]*>/);
       const assets = [
-        ...(await page.text()).matchAll(
-          /(?:href|src)="(\/[^"]+\.(?:css|js|jpeg|png|svg|ico))"/g,
+        ...html.matchAll(
+          /(?:href|src)="(\/[^"]+\.(?:css|js|png|svg|ico|webp))"/g,
         ),
       ].map((match) => match[1]);
+      for (const [, srcset] of html.matchAll(/srcset="([^"]+)"/g))
+        for (const candidate of srcset.split(', '))
+          assets.push(candidate.split(' ')[0]);
       expect(assets.map(extname)).toEqual(
         expect.arrayContaining(Object.keys(assetTypes)),
       );
-      for (const asset of assets) {
+      for (const asset of new Set(assets)) {
         const response = await fetch(new URL(asset, base), {
           redirect: 'manual',
         });
@@ -230,6 +296,14 @@ describe.skipIf(!base)('the static profile', () => {
           expect(bytes.length, asset).toBeGreaterThan(4);
           expect([...bytes.subarray(0, 3)], asset).toEqual([0xff, 0xd8, 0xff]);
           expect([...bytes.subarray(-2)], asset).toEqual([0xff, 0xd9]);
+        } else if (extension === '.webp') {
+          const bytes = await response.bytes();
+          expect(String.fromCharCode(...bytes.subarray(0, 4)), asset).toBe(
+            'RIFF',
+          );
+          expect(String.fromCharCode(...bytes.subarray(8, 12)), asset).toBe(
+            'WEBP',
+          );
         } else {
           expect((await response.text()).trim(), asset).toMatch(/^[^<]/);
         }

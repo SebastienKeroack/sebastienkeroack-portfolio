@@ -165,6 +165,8 @@ class Page(HTMLParser):
             reference = attrs.get("content")
         if reference:
             self.assets.add(reference)
+        if tag in ("img", "source"):
+            self.assets.update(srcset_urls(attrs.get("srcset") or ""))
 
     def handle_endtag(self, tag):
         if tag == self.heading:
@@ -183,6 +185,16 @@ class Page(HTMLParser):
     def handle_comment(self, comment):
         if comment.lstrip().startswith("#include"):
             self.unresolved_include = True
+
+
+def srcset_urls(value):
+    # A URL may contain commas. A trailing comma or the end of a descriptor separates candidates.
+    while match := re.search(r"[^,\t\n\f\r ][^\t\n\f\r ]*", value):
+        url = match[0]
+        yield url.rstrip(",")
+        value = value[match.end():]
+        if not url.endswith(","):
+            value = value.partition(",")[2]
 
 
 def image_path(root, name):
@@ -242,8 +254,8 @@ def verify_files(root, *, legacy=False, multi_platform=True):
             if url.scheme in ("http", "https") and url.hostname == HOST:
                 asset = unquote(url.path).lstrip("/")
                 digest = record(f"{WEB_ROOT}/{asset}")
-                if asset.endswith(".jpeg"):
-                    require(Path(asset).stem == digest[:8], f"JPEG name does not match its bytes: /{asset}")
+                if asset.endswith((".jpeg", ".webp")):
+                    require(Path(asset).stem == digest[:8], f"image name does not match its bytes: /{asset}")
                 assets.add(asset)
         if heading:
             tag, text = heading
@@ -253,8 +265,8 @@ def verify_files(root, *, legacy=False, multi_platform=True):
                     and any(asset.endswith((".min.js", ".min.mjs")) for asset in assets),
                     f"expected local minified CSS and JavaScript: /{image_name}")
         if name.endswith("/about.html"):
-            require(any(asset.endswith(".jpeg") for asset in assets),
-                    f"expected a local hashed JPEG: /{image_name}")
+            require(any(asset.endswith((".jpeg", ".webp")) for asset in assets),
+                    f"expected a local fingerprinted image: /{image_name}")
         if name.endswith("/contact/contact.html"):
             require(page.contact_form, f"expected the contact form: /{image_name}")
 

@@ -33,6 +33,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Build, verify, and export the static image archive and receipt
         id: image
@@ -58,11 +59,18 @@ jobs:
             exit 1
           fi
           directory="$RUNNER_TEMP/image"
-          # The commit's time pins every timestamp the build writes. The runner, not the job's
-          # user, owns the workspace, so Git trusts it for this one command.
+          # The receipt identifies HEAD. Only changes to the image inputs advance its timestamps.
           commit="$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse --verify 'HEAD^{commit}')"
           ref="${GITHUB_REF:-}"
-          epoch="$(git -c safe.directory="$GITHUB_WORKSPACE" log -1 --format=%ct HEAD)"
+          inputs="$(jq -er --arg target "$target" '
+            .images[$target].build_paths | select(length > 0 and all(.[]; type == "string" and length > 0)) | .[]
+          ' "$descriptor")"
+          mapfile -t selected_inputs <<< "$inputs"
+          epoch="$(git --literal-pathspecs -c safe.directory="$GITHUB_WORKSPACE" log -1 --format=%ct "$commit" -- "${selected_inputs[@]}")"
+          if [[ ! "$epoch" =~ ^[0-9]+$ ]]; then
+            echo "error: no commit matches the image build inputs" >&2
+            exit 1
+          fi
           cache_project="${KEROACK_LAYER_CACHE_PROJECT:-}"
           cache_authfile="${KEROACK_LAYER_CACHE_AUTHFILE:-}"
           cache_ca="${KEROACK_LAYER_CACHE_CA:-}"

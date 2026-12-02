@@ -33,27 +33,24 @@ class ReCAPTCHAV2 extends Form {
     });
   }
 
-  /**
-   * Submits the form and validates the reCAPTCHA response.
-   *
-   * @throws \Exception if the captcha is invalid.
-   */
+  /** @throws Exception if verification fails. */
   public function submit(): void {
     if ($this->anyError()) {
       return;
     }
 
-    $secret = $_ENV['RECAPTCHA_SECRET_KEY'];
-    $response = urlencode($this->inputs['g-recaptcha-response']);
-    $url =
-      "https://www.google.com/recaptcha/api/siteverify?secret=$secret" .
-      "&response=$response";
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $url);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    $contents = curl_exec($ch);
-    $result = json_decode($contents);
-    if (json_last_error() !== JSON_ERROR_NONE || !$result->success) {
+    $ch = curl_init('https://www.google.com/recaptcha/api/siteverify');
+    curl_setopt_array($ch, [
+      CURLOPT_CONNECTTIMEOUT => 3,
+      CURLOPT_TIMEOUT => 8,
+      CURLOPT_RETURNTRANSFER => true,
+      CURLOPT_POSTFIELDS => http_build_query([
+        'secret' => $_ENV['RECAPTCHA_SECRET_KEY'],
+        'response' => $this->inputs['g-recaptcha-response'],
+      ]),
+    ]);
+    $result = json_decode(curl_exec($ch) ?: '', true);
+    if (($result['success'] ?? null) !== true) {
       throw new Exception('invalid_captcha');
     }
   }

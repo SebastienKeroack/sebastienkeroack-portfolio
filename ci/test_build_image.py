@@ -82,13 +82,13 @@ class BuildImage(unittest.TestCase):
         self.assertIn(BUILDX, self.step)
         self.script = self.step.replace(BUILDX, shlex.quote(str(buildx)))
 
-    def run_step(self, *, verify_reproducibility=False, extra_env=None, drop_env=()):
+    def run_step(self, *, verify_reproducibility=False, extra_env=None, drop_env=(), worktree=ROOT):
         env = {
             **os.environ,
             "ACT": "",
             "RUNNER_TEMP": str(self.directory),
             "GITHUB_OUTPUT": str(self.output),
-            "GITHUB_WORKSPACE": str(ROOT),
+            "GITHUB_WORKSPACE": str(worktree),
             "GITHUB_REF": "refs/heads/main",
             "GITHUB_EVENT_NAME": "push",
             "GITHUB_REPOSITORY": "SebastienKeroack/sebastienkeroack-portfolio",
@@ -108,7 +108,7 @@ class BuildImage(unittest.TestCase):
         if extra_env:
             env.update(extra_env)
         return subprocess.run(
-            ["bash", "-s"], input=self.script, cwd=ROOT, capture_output=True, text=True, check=False, env=env,
+            ["bash", "-s"], input=self.script, cwd=worktree, capture_output=True, text=True, check=False, env=env,
         )
 
     def archive_members(self, path):
@@ -241,6 +241,38 @@ class BuildImage(unittest.TestCase):
                 },
             },
         })
+
+    def test_build_epoch_ignores_commits_outside_selected_inputs(self):
+        worktree = self.directory / "repo"
+        worktree.mkdir()
+
+        def git(*command, **kwargs):
+            return subprocess.check_output(["git", *command], cwd=worktree, text=True, **kwargs).strip()
+
+        def commit_at(epoch, message):
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-qm", message, env={
+                    **os.environ, "GIT_AUTHOR_DATE": f"@{epoch} +0000", "GIT_COMMITTER_DATE": f"@{epoch} +0000",
+                })
+
+        git("init", "-q")
+        for relative in (".keroack/images.json", "docker-bake.json"):
+            destination = worktree / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes((ROOT / relative).read_bytes())
+        (worktree / "version.txt").write_text("v0.5.0\n")
+        git("add", ".")
+        epoch = 1796102400
+        commit_at(epoch, "build inputs")
+        (worktree / "README.md").write_text("Unrelated docs\n")
+        git("add", "README.md")
+        commit_at(epoch + 60, "documentation")
+
+        result = self.run_step(worktree=worktree)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"static.args.SOURCE_DATE_EPOCH={epoch} ", self.bake_log.read_text())
+        receipt = json.loads((self.directory / "image/images-receipt.json").read_text())
+        self.assertEqual(receipt["source_commit"], git("rev-parse", "HEAD"))
 
     def test_single_build_wires_scoped_harbor_cache_auth_and_cleans_up(self):
         result = self.run_step()

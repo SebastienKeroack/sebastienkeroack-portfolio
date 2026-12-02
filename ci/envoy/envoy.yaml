@@ -3,7 +3,7 @@ overload_manager:
     - name: envoy.resource_monitors.global_downstream_max_connections
       typed_config:
         '@type': type.googleapis.com/envoy.extensions.resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig
-        max_active_downstream_connections: 1024
+        max_active_downstream_connections: 384
 static_resources:
   listeners:
     - name: public
@@ -53,6 +53,12 @@ static_resources:
       type: STATIC
       connect_timeout: 1s
       per_connection_buffer_limit_bytes: 32768
+      # Bound concurrent origin work and queued requests for the 64 MiB Sites pod.
+      circuit_breakers:
+        thresholds:
+          - max_connections: 64
+            max_pending_requests: 128
+            max_requests: 64
       load_assignment:
         cluster_name: origin
         endpoints:
