@@ -1,28 +1,28 @@
 <?php
 
-/**
- * Handles the submission of the contact form, including reCAPTCHA validation
- * and email sending.
- *
- * @author
- * Sébastien Kéroack <code@sebastienkeroack.com>
- * @copyright
- * 2025 Sébastien Kéroack. All rights reserved.
- * @license
- * https://github.com/SebastienKeroack/sebastienkeroack-portfolio/blob/main/LICENSE
- * Apache License
- */
+declare(strict_types=1);
 
 namespace SKPortfolio\Forms;
 
+use Closure;
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception as PHPMailerException;
-use SKPortfolio\Exceptions\Exception;
 use SKPortfolio\Lang;
 
-final class Contact extends ReCAPTCHAV2 {
-  public function __construct() {
-    parent::__construct();
+final class Contact {
+  private array $inputs = [];
+  private array $errors = [];
+  private ?string $result = null;
+  private readonly Closure $verifyCaptcha;
+
+  /** @param (Closure(string): bool)|null $verifyCaptcha */
+  public function __construct(?Closure $verifyCaptcha = null) {
+    $this->verifyCaptcha = $verifyCaptcha ?? ReCAPTCHAV2::verify(...);
+    $this->add(
+      'g-recaptcha-response',
+      'unset_captcha',
+      static fn(string $value): ?string => $value ?: null,
+    );
 
     $fields = [
       'name' => [
@@ -71,32 +71,63 @@ final class Contact extends ReCAPTCHAV2 {
     );
   }
 
-  /**
-   * Magic method to get form input values.
-   *
-   * @param string $key The key of the form input.
-   * @return string The value of the form input.
-   */
+  /** @param callable(string): ?string $parse */
+  private function add(
+    string $key,
+    string $error,
+    callable $parse,
+    ?string $default = null,
+  ): void {
+    $value = array_key_exists($key, $_POST) ? $_POST[$key] : $default;
+    if (
+      !is_string($value) ||
+      !mb_check_encoding($value, 'UTF-8') ||
+      ($value = $parse($value)) === null
+    ) {
+      $this->errors[] = Lang::get($error);
+      return;
+    }
+
+    $this->inputs[$key] = $value;
+  }
+
   public function __get(string $key): string {
     return $this->inputs[$key];
+  }
+
+  public function anyError(): bool {
+    return $this->errors !== [];
+  }
+
+  public function toHTML(): string {
+    if ($this->errors) {
+      $errors = implode('</li><li>', $this->errors);
+      return "<div data-value='false'><ul><li>$errors</li></ul></div>";
+    }
+
+    return $this->result === null
+      ? "<div data-value='false'></div>"
+      : "<div data-value='true'>{$this->result}</div>";
   }
 
   public function submit(): void {
     if ($this->anyError()) {
       return;
     }
+    $verified = ($this->verifyCaptcha)($this->inputs['g-recaptcha-response']);
+    if (!$verified) {
+      $this->errors[] = Lang::get('invalid_captcha');
+      return;
+    }
 
     $mail = null;
     try {
-      parent::submit();
       $mail = $this->getMailer();
       $this->sendFormToWebmaster($mail);
       $mail->clearAddresses();
       $mail->clearReplyTos();
       $this->sendConfirmationToUser($mail);
       $this->result = Lang::get('mail_delivered');
-    } catch (Exception $e) {
-      $this->errors[] = $e->getMessage();
     } catch (\Exception) {
       $this->errors[] = Lang::get('mail_delivery_failed');
     } finally {

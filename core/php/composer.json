@@ -12,6 +12,7 @@
   ],
   "require": {
     "php": ">=8.2.12",
+    "ext-curl": "*",
     "ext-mbstring": "*",
     "phpmailer/phpmailer": "^7.3"
   },

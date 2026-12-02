@@ -3,8 +3,6 @@
 namespace SKPortfolio\Test;
 
 use ReflectionMethod;
-use RuntimeException;
-use SKPortfolio\Exceptions\Exception;
 use SKPortfolio\Forms\Contact;
 use SKPortfolio\Lang;
 
@@ -20,7 +18,9 @@ it('rejects an invalid email before contacting external services', function () {
   ];
 
   try {
-    $form = new Contact();
+    $form = new Contact(static function (): bool {
+      throw new \LogicException('Invalid input reached the CAPTCHA verifier.');
+    });
     $form->submit();
     expect($form->toHTML())->toContain('Please enter a valid email.');
   } finally {
@@ -51,6 +51,12 @@ describe('contact inputs', function () {
     $form = new Contact();
     expect($form->anyError())->toBeFalse();
     expect($form->tel)->toBe('');
+  });
+
+  it('reports no success before a valid form has been submitted', function () {
+    $form = new Contact();
+    expect($form->anyError())->toBeFalse();
+    expect($form->toHTML())->toContain("data-value='false'");
   });
 
   it('preserves accented names within the browser length limit', function () {
@@ -110,16 +116,6 @@ describe('contact inputs', function () {
     expect($form->toHTML())->toContain(Lang::get('invalid_subject'));
   });
 });
-
-it(
-  'preserves the previous exception while translating the message',
-  function () {
-    $cause = new RuntimeException('Details');
-    $error = new Exception('invalid_email', previous: $cause);
-    expect($error->getPrevious())->toBe($cause);
-    expect($error->getMessage())->toBe('Please enter a valid email.');
-  },
-);
 
 it('bounds SMTP and keeps both deliveries on one session', function () {
   $environment = $_ENV;
