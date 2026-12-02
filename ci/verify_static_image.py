@@ -105,9 +105,7 @@ def verify_config(blob, descriptor, expected_platform):
     require(manifest["schemaVersion"] == 2
             and manifest.get("mediaType", OCI + "manifest.v1+json") == OCI + "manifest.v1+json",
             "expected an OCI image manifest")
-    config_descriptor = manifest["config"]
-    require(config_descriptor["mediaType"] == OCI + "config.v1+json", "expected an OCI image config")
-    config = blob(config_descriptor, "config")
+    config = blob(manifest["config"], "config")
     for platform in (descriptor.get("platform", config), config):
         require(platform_name(platform) == expected_platform, f"expected {expected_platform}")
     runtime = config["config"]
@@ -329,19 +327,20 @@ def main():
             with archive.open("rb") as stream:
                 archive_hash = sha256(stream)
             descriptors = archive_manifests(archive, digest, multi_platform)
+            layout, digest_file = work / "image", work / "digest"
+            native("skopeo", "--tmpdir", directory, "--policy", str(args.policy),
+                   "copy", "--all", "--quiet", "--preserve-digests", "--digestfile", str(digest_file),
+                   "--dest-oci-accept-uncompressed-layers", f"oci-archive:{archive}", f"oci:{layout}:static")
+            require(digest_file.read_text().strip() == digest, f"copy selected a different {kind} digest")
+
             platforms = {}
             for platform, (descriptor, legacy) in descriptors.items():
-                os_name, architecture = platform.split("/")
-                image = f"{work / architecture}:static"
-                digest_file = work / "manifest-digest"
-                native("skopeo", "--tmpdir", directory, "--policy", str(args.policy),
-                       "--override-os", os_name, "--override-arch", architecture,
-                       "copy", "--quiet", "--preserve-digests", "--digestfile", str(digest_file),
-                       "--dest-oci-accept-uncompressed-layers", f"oci-archive:{archive}", "oci:" + image)
-                require(digest_file.read_text().strip() == descriptor["digest"],
-                        f"{platform} copy selected a different manifest digest")
-                bundle = work / f"{architecture}-bundle"
-                native("umoci", "unpack", "--rootless", "--image", image, str(bundle))
+                architecture = platform.removeprefix("linux/")
+                # umoci unpacks a tagged manifest from the shared layout.
+                tagged = dict(descriptor, annotations={"org.opencontainers.image.ref.name": architecture})
+                (layout / "index.json").write_text(json.dumps({"schemaVersion": 2, "manifests": [tagged]}))
+                bundle = work / architecture
+                native("umoci", "unpack", "--rootless", "--image", f"{layout}:{architecture}", str(bundle))
                 platforms[platform] = {"manifest_digest": descriptor["digest"],
                                        "files_sha256": verify_files(bundle / "rootfs", legacy=legacy,
                                                                     multi_platform=multi_platform)}

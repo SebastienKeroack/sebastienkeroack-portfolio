@@ -72,7 +72,7 @@ archives and no real build, run `python3 -B -m unittest -v ci.test_build_image`
 with yq and the workflow's shell tools on `PATH`.
 
 On Linux, run as an unprivileged user with Python 3.11 or later, Skopeo with
-digest-preserving OCI copy support, and umoci with rootless unpack support on
+digest-preserving `copy --all` support, and umoci with rootless unpack support on
 `PATH`. Supply a local containers/image policy that permits Skopeo's copy and
 use the index digest recorded by the build.
 

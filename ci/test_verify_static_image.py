@@ -115,12 +115,12 @@ class Archive:
         return {"mediaType": OCI + media_type, "size": len(data), "digest": "sha256:" + digest}
 
     def image(self, lower, upper, *, architecture="amd64", incomplete_archive=False,
-              missing_diff_id=False, annotation=None):
+              missing_diff_id=False, annotation=None, config_type="config.v1+json"):
         layers = [tar_bytes(lower), tar_bytes(upper)]
         diff_ids = ["sha256:" + hashlib.sha256(layer).hexdigest() for layer in layers]
         if missing_diff_id:
             diff_ids.pop()
-        config = self.blob("config.v1+json", {
+        config = self.blob(config_type, {
             "architecture": architecture,
             "os": "linux",
             "config": {
@@ -321,6 +321,13 @@ class VerifyStaticImage(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("expected one rootfs diff ID per layer", result.stderr)
 
+    def test_unpack_refuses_a_non_oci_config_descriptor(self):
+        digest = image_fixture(self.archive, config_type="config.v2+json")
+        result = self.verify(digest)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("umoci failed:", result.stderr)
+        self.assertIn("application/vnd.oci.image.config.v1+json", result.stderr)
+
     def test_refuses_archive_missing_a_layer(self):
         digest = image_fixture(self.archive, incomplete_archive=True)
         result = self.verify(digest)
@@ -378,13 +385,23 @@ class VerifyStaticImage(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("index digest mismatch", result.stderr)
 
+    def test_copies_both_platforms_in_one_native_import(self):
+        digest, _ = index_fixture(self.archive)
+        arguments = ["verify_static_image.py", str(self.archive),
+                     "--expected-index-digest", digest, "--policy", str(self.policy)]
+        with (patch("sys.argv", arguments),
+              patch.object(verify_static_image, "native", wraps=verify_static_image.native) as native,
+              patch("sys.stdout", new_callable=io.StringIO)):
+            self.assertEqual(verify_static_image.main(), 0)
+        self.assertEqual(sum(call.args[0] == "skopeo" for call in native.call_args_list), 1)
+
     def test_refuses_a_different_native_copy_digest(self):
         digest, children = index_fixture(self.archive)
         copy = verify_static_image.native
 
         def substitute_digest(*command):
             copy(*command)
-            if command[0] == "skopeo" and command[command.index("--override-arch") + 1] == "arm64":
+            if command[0] == "skopeo":
                 destination = Path(command[command.index("--digestfile") + 1])
                 destination.write_text(children["linux/amd64"])
 
@@ -393,7 +410,7 @@ class VerifyStaticImage(unittest.TestCase):
         with (patch("sys.argv", arguments), patch.object(verify_static_image, "native", substitute_digest),
               patch("sys.stderr", new_callable=io.StringIO) as stderr):
             self.assertEqual(verify_static_image.main(), 1, stderr.getvalue())
-            self.assertIn("linux/arm64 copy selected a different manifest digest", stderr.getvalue())
+            self.assertIn("copy selected a different index digest", stderr.getvalue())
 
     def test_refuses_root_bytes_that_disagree_with_the_layout_descriptor(self):
         for error in ("digest", "size"):
