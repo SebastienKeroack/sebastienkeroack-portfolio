@@ -34,6 +34,8 @@ Sites platform deploys the dual-architecture `runtime-static` image as one non-r
 
 The static image builds the site once on the builder's architecture with Bun's native JavaScript and CSS minifiers. It skips JavaScript development dependency installation. Full builds reuse the Bun and Composer lockfile layers when only application sources change.
 
+Use `bun install --frozen-lockfile --ignore-scripts` and Java 17 or newer to run `bun run build` followed by `bun run lint:html-validator`. The checker reads the generated HTML offline. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
+
 ## Verify a static image archive
 
 The static Bake target exports one OCI image index for `linux/amd64` and
@@ -43,8 +45,8 @@ cache when configured), verify the full OCI archive closure (`oci-layout`,
 blobs), write `images-receipt.json`, and upload both `static.oci.tar` and
 `images-receipt.json`. Dispatching the workflow with
 `verify_reproducibility=true` runs an additional uncached rebuild and requires
-matching index digests. The image uses the timestamp of the latest commit that
-changed a declared build input. The receipt identifies the checked-out commit.
+matching index digests. The build uses the timestamp and revision of the latest
+commit that changed a declared image input. The receipt identifies the checked-out commit.
 To replay the producer step locally with synthetic
 archives and no real build, run `python3 -B -m unittest -v ci.test_build_image`
 with yq and the workflow's shell tools on `PATH`.

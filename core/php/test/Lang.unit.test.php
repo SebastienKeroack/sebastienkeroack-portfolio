@@ -16,7 +16,7 @@ describe('Lang::loadLanguage', function () {
   });
 
   it('should not load nonexistent language file', function () {
-    $langPath = $this->langDir . DIRECTORY_SEPARATOR . 'app.lang-en.php';
+    $langPath = $this->langDir . DIRECTORY_SEPARATOR . 'app.lang-zz.php';
     $data = Lang::loadLanguage($langPath);
     expect($data)->toBeArray();
     expect($data)->toBeEmpty();
@@ -24,9 +24,10 @@ describe('Lang::loadLanguage', function () {
 
   it('should load a valid language file', function () {
     $langPath = $this->langDir . DIRECTORY_SEPARATOR . 'app.lang-fr.php';
-    $data = Lang::loadLanguage($langPath);
+    $data = require $langPath;
     expect($data)->toBeArray();
     expect($data)->toHaveKey('invalid_captcha');
+    expect(Lang::loadLanguage($langPath))->toBe($data);
   });
 
   it(
@@ -180,8 +181,18 @@ describe('Lang::getAll', function () {
 
 describe('Lang::initialize', function () {
   it('should return false for non-existent language', function () {
+    Lang::initialize('fr');
     expect(Lang::initialize('zz'))->toBeFalse();
+    expect(Lang::get('lang_code'))->toBe('en');
   });
+
+  it(
+    'should fall back from the regional variant to the base language',
+    function () {
+      expect(Lang::initialize('fr_CA'))->toBeTrue();
+      expect(Lang::get('lang_code'))->toBe('fr');
+    },
+  );
 });
 
 describe('Lang::get', function () {

@@ -53,21 +53,17 @@ jobs:
           bake_file="$(jq -er .bake_file "$descriptor")"
           repository="$(jq -er --arg target "$target" '.images[$target].repository' "$descriptor")"
           platforms="$(jq -ec --arg target "$target" '.images[$target].platforms | sort' "$descriptor")"
-          bake_platforms="$(jq -ec --arg target "$target" '.target[$target].platforms | sort' "$bake_file")"
-          if [[ "$platforms" != "$bake_platforms" ]]; then
-            echo "error: descriptor platforms $platforms disagree with Bake platforms $bake_platforms" >&2
-            exit 1
-          fi
+          build_platforms="$(jq -er 'join(",")' <<< "$platforms")"
           directory="$RUNNER_TEMP/image"
-          # The receipt identifies HEAD. Only changes to the image inputs advance its timestamps.
+          # The receipt identifies HEAD; the build uses the last change to the image inputs.
           commit="$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse --verify 'HEAD^{commit}')"
           ref="${GITHUB_REF:-}"
           inputs="$(jq -er --arg target "$target" '
             .images[$target].build_paths | select(length > 0 and all(.[]; type == "string" and length > 0)) | .[]
           ' "$descriptor")"
           mapfile -t selected_inputs <<< "$inputs"
-          epoch="$(git --literal-pathspecs -c safe.directory="$GITHUB_WORKSPACE" log -1 --format=%ct "$commit" -- "${selected_inputs[@]}")"
-          if [[ ! "$epoch" =~ ^[0-9]+$ ]]; then
+          read -r build_oid epoch <<< "$(git --literal-pathspecs -c safe.directory="$GITHUB_WORKSPACE" log -1 --format='%h %ct' "$commit" -- "${selected_inputs[@]}")"
+          if [[ ! "$build_oid" =~ ^[0-9a-f]+$ || ! "$epoch" =~ ^[0-9]+$ ]]; then
             echo "error: no commit matches the image build inputs" >&2
             exit 1
           fi
@@ -137,7 +133,9 @@ jobs:
           build() {
             run_buildx bake --builder portfolio --file "$bake_file" \
               --allow "fs.write=$directory" --provenance=false --sbom=false \
+              --set "$target.platform=$build_platforms" \
               --set "$target.args.SOURCE_DATE_EPOCH=$epoch" \
+              --set "$target.args.PROJECT_GIT_OID=$build_oid" \
               --set "$target.output=type=oci,dest=$directory/$1,rewrite-timestamp=true" "${@:2}" "$target"
           }
           read_member() {

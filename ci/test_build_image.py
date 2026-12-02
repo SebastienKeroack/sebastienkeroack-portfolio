@@ -223,7 +223,7 @@ class BuildImage(unittest.TestCase):
         self.assertEqual(receipt["source_commit"], commit)
         self.assertEqual(receipt["git_ref"], "refs/heads/main")
         self.assertEqual(receipt["images"]["static"], {
-            "repository": "registry.mgmt.yqb1.keroack.internal:18443/sites/portfolio-static",
+            "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-static",
             "container_client": "remote",
             "source": "built",
             "published": False,
@@ -242,7 +242,7 @@ class BuildImage(unittest.TestCase):
             },
         })
 
-    def test_build_epoch_ignores_commits_outside_selected_inputs(self):
+    def test_build_metadata_ignores_commits_outside_selected_inputs(self):
         worktree = self.directory / "repo"
         worktree.mkdir()
 
@@ -264,6 +264,7 @@ class BuildImage(unittest.TestCase):
         git("add", ".")
         epoch = 1796102400
         commit_at(epoch, "build inputs")
+        oid = git("rev-parse", "--short", "HEAD")
         (worktree / "README.md").write_text("Unrelated docs\n")
         git("add", "README.md")
         commit_at(epoch + 60, "documentation")
@@ -271,6 +272,8 @@ class BuildImage(unittest.TestCase):
         result = self.run_step(worktree=worktree)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"static.args.SOURCE_DATE_EPOCH={epoch} ", self.bake_log.read_text())
+        self.assertIn(f"static.args.PROJECT_GIT_OID={oid} ", self.bake_log.read_text())
+        self.assertIn("static.platform=linux/amd64,linux/arm64 ", self.bake_log.read_text())
         receipt = json.loads((self.directory / "image/images-receipt.json").read_text())
         self.assertEqual(receipt["source_commit"], git("rev-parse", "HEAD"))
 

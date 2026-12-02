@@ -16,6 +16,7 @@ COPY core/bun/src/internal/ /workspace/core/bun/src/internal/
 COPY core/public_html /workspace/core/public_html
 
 ARG SOURCE_DATE_EPOCH
+ARG PROJECT_GIT_OID
 
 FROM site-source AS site-static
 
@@ -67,7 +68,7 @@ FROM php-runtime AS build
 ARG RUN_LINT=true
 ARG RUN_TESTS=true
 
-RUN apk add --no-cache libstdc++
+RUN apk add --no-cache git libstdc++
 COPY --from=bun-deps /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=bun-deps /workspace/node_modules /workspace/node_modules
 COPY --from=dev-deps /workspace/core/php/vendor /workspace/core/php/vendor
@@ -130,18 +131,14 @@ FROM php-runtime AS runtime-php
 
 WORKDIR /var/www
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
-COPY core/php/bootstrap core/php/bootstrap
 COPY core/php/language core/php/language
 COPY core/php/src core/php/src
 COPY --from=prod-autoload /workspace/core/php/vendor core/php/vendor
-COPY --from=site /workspace/build/public_html/en/contact/contact-form-submit.php public_html/en/contact/
-COPY --from=site /workspace/build/public_html/fr/contact/contact-form-submit.php public_html/fr/contact/
-COPY ci/php/container-init.php core/php/bootstrap/
+COPY --from=site /workspace/build/public_html/contact-form-submit.php public_html/
 COPY ci/php/pool.conf /usr/local/etc/php-fpm.d/zzz-portfolio.conf
 
 USER 65532:65532
 EXPOSE 9000
 CMD ["php-fpm", "-F", \
-  "-d", "auto_prepend_file=/var/www/core/php/bootstrap/container-init.php", \
   "-d", "variables_order=EGPCS", \
   "-d", "zend.assertions=-1"]

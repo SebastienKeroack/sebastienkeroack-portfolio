@@ -350,7 +350,11 @@ describe.skipIf(!base)('the static profile', () => {
 });
 
 describe.skipIf(!full)('the full contact profile', () => {
-  for (const lang of ['en', 'fr']) {
+  const feedbackByLocale = {
+    en: 'Please enter a valid subject.',
+    fr: 'veuillez saisir un sujet valide.',
+  };
+  for (const [lang, feedback] of Object.entries(feedbackByLocale)) {
     test(`serves the configured form and canonical endpoint in ${lang}`, async () => {
       const page = await fetch(new URL(`/${lang}/contact/`, full));
       expect(page.status).toBe(200);
@@ -359,13 +363,29 @@ describe.skipIf(!full)('the full contact profile', () => {
       expect(html).toMatch(/data-recaptcha-site-key="[^"]+"/);
       expect(html).toMatch(/src="\/assets\/scripts\/forms\/[^"]+\.min\.js"/);
       expect(html).not.toContain('id="contact-details"');
-      const endpoint = new URL('contact-form-submit.php', page.url);
-      const redirect = await fetch(endpoint, { redirect: 'manual' });
-      expect(redirect.status).toBe(302);
-      expect(redirect.headers.get('location')).toBe(`/${lang}/contact/`);
+      const endpoint = new URL(
+        'contact-form-submit.php?source=contact',
+        page.url,
+      );
+      for (const method of ['GET', 'HEAD', 'PUT']) {
+        const redirect = await fetch(endpoint, { method, redirect: 'manual' });
+        expect(redirect.status, method).toBe(302);
+        expect(redirect.headers.get('location'), method).toBe(
+          `/${lang}/contact/`,
+        );
+        expect(redirect.headers.has('x-powered-by'), method).toBe(false);
+        expect(await redirect.text(), method).toBe('');
+      }
       const invalid = await fetch(endpoint, post);
       expect(invalid.status).toBe(200);
-      expect(await invalid.text()).toMatch(/data-value=['"]false['"]/);
+      const result = await invalid.text();
+      expect(result).toMatch(/data-value=['"]false['"]/);
+      expect(result).toContain(feedback);
+      const styles = [...result.matchAll(/href="([^"]+\.min\.css)"/g)];
+      expect(styles).toHaveLength(2);
+      for (const [, href] of styles) {
+        expect((await fetch(new URL(href, full))).status).toBe(200);
+      }
     });
   }
 });

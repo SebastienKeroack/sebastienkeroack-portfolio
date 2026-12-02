@@ -8,7 +8,7 @@ import {
   resolve,
   sep,
 } from 'node:path';
-import { Version } from './version.mjs';
+import { buildVersion } from './version.mjs';
 
 const siteOrigin = 'https://sebastienkeroack.com';
 const profilePages = new Map([
@@ -182,12 +182,12 @@ export async function bundle(
   const pages = profilePages.get(profile);
   if (!pages) throw new Error(`Unknown site profile: ${profile}`);
   const options = { profile, recaptchaSiteKey };
-  const version = await Version.load(globalThis.path.versionPath);
+  const version = await buildVersion(globalThis.path.versionPath);
   const name = basename(src);
   await mkdir(out, { recursive: true });
   const work = await mkdtemp(join(out, '.site-'));
   const candidate = join(work, name);
-  const manifest = { version: version.toString(), pages: {}, assets: {} };
+  const manifest = { version, pages: {}, assets: {} };
   const published = new Map();
 
   function asset(pathname) {
@@ -283,4 +283,5 @@ export async function bundle(
   } finally {
     await rm(work, { force: true, recursive: true });
   }
+  return version;
 }

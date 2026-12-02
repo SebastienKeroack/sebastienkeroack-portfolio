@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Read project version
         id: project-version
@@ -74,7 +76,7 @@ jobs:
 
       - name: Install Bun dependencies
         shell: bash
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Install Composer dependencies
         shell: bash
@@ -103,11 +105,6 @@ jobs:
         shell: bash
         run: bun run lint:stylelint
 
-      - name: Validate HTML
-        continue-on-error: true
-        shell: bash
-        run: bun run lint:html-validator
-
       - name: Test
         shell: bash
         run: bun run test:all
@@ -115,6 +112,17 @@ jobs:
       - name: Build
         shell: bash
         run: bun run build
+
+      - name: Set up Java for Nu
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25.0.4+1.1' # OpenJDK 25.0.4.1+1
+          java-package: jre
+
+      - name: Validate built HTML
+        shell: bash
+        run: bun run lint:html-validator
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

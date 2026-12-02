@@ -39,11 +39,5 @@
 - **Replace .husky with native Git hooks**
   Remove the `.husky` npm package and use PowerShell and Bash scripts for Git hooks.
 
-- **Expose a version variable**
-  Make a `version` variable accessible from both `php/bootstrap/init.php` and `public_html/assets/scripts/core.mjs`.
-
-- **Reset revision on version change**
-  Reset the revision when the major, minor, or patch number changes by checking the version string.
-
 - **Protect `.env` secret variables**
   When building the project, if the `.env` file is missing, use `.env.example` to generate a protected `.env` file. Prompt the user in the command line to fill in each variable.

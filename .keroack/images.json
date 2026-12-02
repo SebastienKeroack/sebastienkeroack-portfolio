@@ -3,7 +3,7 @@
   "bake_file": "docker-bake.json",
   "images": {
     "static": {
-      "repository": "registry.mgmt.yqb1.keroack.internal:18443/sites/portfolio-static",
+      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-static",
       "platforms": ["linux/amd64", "linux/arm64"],
       "build_paths": [
         "bunfig.toml",

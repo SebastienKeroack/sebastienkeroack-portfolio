@@ -37,7 +37,6 @@ export class PathManager {
   #srcDir;
   #outDir;
   #versionPath;
-  #packagePath;
 
   /**
    * Initializes the PathManager with the given absolute root path.
@@ -53,7 +52,6 @@ export class PathManager {
     this.#srcDir = join(relRoot, 'core', 'public_html');
     this.#outDir = join(relRoot, 'build');
     this.#versionPath = join(relRoot, 'version.txt');
-    this.#packagePath = join(relRoot, 'package.json');
   }
 
   /**
@@ -90,14 +88,5 @@ export class PathManager {
    */
   get versionPath() {
     return this.#versionPath;
-  }
-
-  /**
-   * Gets the path to the package.json file.
-   *
-   * @returns {string} Path to package.json.
-   */
-  get packagePath() {
-    return this.#packagePath;
   }
 }

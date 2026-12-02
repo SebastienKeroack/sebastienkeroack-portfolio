@@ -65,8 +65,7 @@ main {
         }
 
         /* Date of employment, Location */
-        h4,
-        h5 {
+        > p {
           align-self: baseline;
           font-style: italic;
           font-size: 1em;
