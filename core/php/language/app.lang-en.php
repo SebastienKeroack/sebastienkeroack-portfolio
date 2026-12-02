@@ -9,6 +9,8 @@ return [
   'invalid_subject' => 'Please enter a valid subject.',
   'invalid_tel' => 'Please enter a valid phone number.',
   'mail_delivered' => 'Thank you!',
+  'mail_confirmation_failed' =>
+    'Your message was received. The confirmation email could not be sent.',
   'mail_delivery_failed' =>
     'Sorry, there seems to be a problem. Please try again later.',
   'unset_captcha' => 'Please check the captcha form.',

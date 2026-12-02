@@ -13,11 +13,12 @@ final class Contact {
   private array $inputs = [];
   private array $errors = [];
   private ?string $result = null;
-  private readonly Closure $verifyCaptcha;
 
-  /** @param (Closure(string): bool)|null $verifyCaptcha */
-  public function __construct(?Closure $verifyCaptcha = null) {
-    $this->verifyCaptcha = $verifyCaptcha ?? ReCAPTCHAV2::verify(...);
+  /** @param Closure(string): bool $verifyCaptcha */
+  public function __construct(
+    private readonly Closure $verifyCaptcha = ReCAPTCHAV2::verify(...),
+    private readonly ?PHPMailer $mailer = null,
+  ) {
     $this->add(
       'g-recaptcha-response',
       'unset_captcha',
@@ -37,7 +38,7 @@ final class Contact {
         '',
         static fn(string $x): bool => preg_match('/^[0-9 .+\-()]*$/', $x) === 1,
       ],
-      'subject' => [null, static fn(string $x): bool => !empty($x)],
+      'subject' => [null, static fn(string $value): bool => $value !== ''],
     ];
     foreach ($fields as $key => [$default, $valid]) {
       $this->add(
@@ -58,17 +59,12 @@ final class Contact {
         $default,
       );
     }
-    $this->add(
-      'message',
-      'invalid_message',
-      static fn(string $value): ?string => mb_strcut(
-        strip_tags($value),
-        0,
-        16384,
-        'UTF-8',
-      ) ?:
-      null,
-    );
+    $this->add('message', 'invalid_message', static function (
+      string $value,
+    ): ?string {
+      $message = mb_strcut(strip_tags($value), 0, 16384, 'UTF-8');
+      return $message === '' ? null : $message;
+    });
   }
 
   /** @param callable(string): ?string $parse */
@@ -111,7 +107,7 @@ final class Contact {
   }
 
   public function submit(): void {
-    if ($this->anyError()) {
+    if ($this->anyError() || $this->result !== null) {
       return;
     }
     $verified = ($this->verifyCaptcha)($this->inputs['g-recaptcha-response']);
@@ -121,50 +117,51 @@ final class Contact {
     }
 
     $mail = null;
+    $delivered = $confirmed = false;
     try {
       $mail = $this->getMailer();
-      $this->sendFormToWebmaster($mail);
-      $mail->clearAddresses();
-      $mail->clearReplyTos();
-      $this->sendConfirmationToUser($mail);
-      $this->result = Lang::get('mail_delivered');
-    } catch (\Exception) {
-      $this->errors[] = Lang::get('mail_delivery_failed');
+      $delivered = $this->sendFormToWebmaster($mail);
+      if ($delivered) {
+        $mail->clearAddresses();
+        $mail->clearReplyTos();
+        $confirmed = $this->sendConfirmationToUser($mail);
+      }
+    } catch (PHPMailerException) {
+      // The completed sends determine feedback without exposing SMTP details.
     } finally {
       $mail?->smtpClose();
+    }
+
+    if ($delivered) {
+      $this->result = Lang::get(
+        $confirmed ? 'mail_delivered' : 'mail_confirmation_failed',
+      );
+    } else {
+      $this->errors[] = Lang::get('mail_delivery_failed');
     }
   }
 
   private function getMailer(): PHPMailer {
-    $mail = new PHPMailer(true);
-    $mail->setLanguage(
-      Lang::get('lang_code'),
-      'vendor/phpmailer/phpmailer/language',
-    );
-    $mail->setFrom($_ENV['SMTP_USERNAME'], $_ENV['SMTP_NAME']);
+    $mail = $this->mailer ?? new PHPMailer(true);
+    PHPMailer::setLanguage(Lang::get('lang_code'));
+    $mail->Username = $_ENV['SMTP_USERNAME'] ?? '';
+    $mail->setFrom($mail->Username, $_ENV['SMTP_NAME'] ?? '');
     $mail->isSMTP();
     $mail->SMTPKeepAlive = true;
     $mail->Timeout = 8;
     $mail->getSMTPInstance()->Timelimit = $mail->Timeout;
     $mail->SMTPAuth = true;
-    $mail->SMTPSecure = 'ssl';
-    $mail->Username = $_ENV['SMTP_USERNAME'];
-    $mail->Password = $_ENV['SMTP_PASSWORD'];
+    $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
+    $mail->Password = $_ENV['SMTP_PASSWORD'] ?? '';
     $mail->CharSet = PHPMailer::CHARSET_UTF8;
-    $mail->Host = $_ENV['SMTP_HOST'];
+    $mail->Host = $_ENV['SMTP_HOST'] ?? '';
     $mail->Port = 465;
     $mail->isHTML(false);
     return $mail;
   }
 
-  /**
-   * Sends the form submission details to the webmaster.
-   *
-   * @param PHPMailer $mail The PHPMailer instance.
-   * @throws PHPMailerException if there is an error sending the email.
-   */
-  private function sendFormToWebmaster(PHPMailer $mail): void {
-    $mail->addAddress($_ENV['SMTP_CONTACT_RECIPIENT']);
+  private function sendFormToWebmaster(PHPMailer $mail): bool {
+    $mail->addAddress($_ENV['SMTP_CONTACT_RECIPIENT'] ?? '');
     $mail->addReplyTo($this->email, $this->name);
     $mail->Subject = "Contact form: $this->subject";
     $mail->Body = <<<EOT
@@ -174,19 +171,13 @@ final class Contact {
     Email: $this->email
     Message: $this->message
     EOT;
-    $mail->send();
+    return $mail->send();
   }
 
-  /**
-   * Sends a confirmation email to the user.
-   *
-   * @param PHPMailer $mail The PHPMailer instance.
-   * @throws PHPMailerException if there is an error sending the email.
-   */
-  private function sendConfirmationToUser(PHPMailer $mail): void {
+  private function sendConfirmationToUser(PHPMailer $mail): bool {
     $mail->addAddress($this->email, $this->name);
     $mail->Subject = Lang::get('mail_contact_form_subject_confirmation');
     $mail->Body = Lang::get('mail_contact_form_message_confirmation');
-    $mail->send();
+    return $mail->send();
   }
 }

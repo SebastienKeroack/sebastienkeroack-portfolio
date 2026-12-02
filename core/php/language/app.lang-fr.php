@@ -12,6 +12,8 @@ return [
   'invalid_tel' =>
     'S`il vous plaît, veuillez entrer un numéro de téléphone valide.',
   'mail_delivered' => 'Merci !',
+  'mail_confirmation_failed' =>
+    'Votre message a bien été reçu. Le courriel de confirmation n’a pas pu être envoyé.',
   'mail_delivery_failed' =>
     'Désolé, il semble y avoir un problème. Réessayez plus tard.',
   'unset_captcha' =>

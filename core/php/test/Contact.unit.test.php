@@ -3,6 +3,7 @@
 namespace SKPortfolio\Test;
 
 use ReflectionMethod;
+use PHPMailer\PHPMailer\PHPMailer;
 use SKPortfolio\Forms\Contact;
 use SKPortfolio\Lang;
 
@@ -52,6 +53,18 @@ describe('contact inputs', function () {
     expect($form->anyError())->toBeFalse();
     expect($form->tel)->toBe('');
   });
+
+  it('distinguishes zero from an empty required field', function (
+    string $field,
+  ) {
+    $_POST[$field] = '0';
+    $form = new Contact();
+    expect($form->anyError())->toBeFalse();
+    expect($form->$field)->toBe('0');
+
+    $_POST[$field] = '';
+    expect((new Contact())->toHTML())->toContain(Lang::get("invalid_$field"));
+  })->with(['subject', 'message']);
 
   it('reports no success before a valid form has been submitted', function () {
     $form = new Contact();
@@ -117,23 +130,32 @@ describe('contact inputs', function () {
   });
 });
 
-it('bounds SMTP and keeps both deliveries on one session', function () {
-  $environment = $_ENV;
-  $_ENV = [
-    'SMTP_USERNAME' => 'mailbox@example.test',
-    'SMTP_NAME' => 'Test',
-    'SMTP_PASSWORD' => 'fixture-password',
-    'SMTP_HOST' => 'smtp.example.test',
-  ];
+it(
+  'uses the bundled locale and keeps both deliveries on one bounded SMTPS session',
+  function () {
+    $environment = $_ENV;
+    $_ENV = [
+      'SMTP_USERNAME' => 'mailbox@example.test',
+      'SMTP_NAME' => 'Test',
+      'SMTP_PASSWORD' => 'fixture-password',
+      'SMTP_HOST' => 'smtp.example.test',
+    ];
 
-  try {
-    $mailer = (new ReflectionMethod(Contact::class, 'getMailer'))->invoke(
-      new Contact(),
-    );
-    expect($mailer->SMTPKeepAlive)->toBeTrue();
-    expect($mailer->Timeout)->toBeGreaterThan(0)->toBeLessThanOrEqual(8);
-    expect($mailer->getSMTPInstance()->Timelimit)->toBe($mailer->Timeout);
-  } finally {
-    $_ENV = $environment;
-  }
-});
+    try {
+      Lang::initialize('fr');
+      $mailer = (new ReflectionMethod(Contact::class, 'getMailer'))->invoke(
+        new Contact(),
+      );
+      expect($mailer->getTranslations()['authenticate'])->toContain(
+        'authentification',
+      );
+      expect($mailer->SMTPSecure)->toBe(PHPMailer::ENCRYPTION_SMTPS);
+      expect($mailer->SMTPKeepAlive)->toBeTrue();
+      expect($mailer->Timeout)->toBeGreaterThan(0)->toBeLessThanOrEqual(8);
+      expect($mailer->getSMTPInstance()->Timelimit)->toBe($mailer->Timeout);
+    } finally {
+      $_ENV = $environment;
+      Lang::clear();
+    }
+  },
+);

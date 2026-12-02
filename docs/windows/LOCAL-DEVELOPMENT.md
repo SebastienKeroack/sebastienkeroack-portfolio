@@ -33,8 +33,11 @@ bun update --latest
 
 ## 4. Install PHP and enable required extensions
 
+The installed PHP must satisfy the [Composer runtime requirement](../../core/php/composer.json).
+
 ```bash
 scoop install php
+php --version
 pushd "$USERPROFILE/scoop/apps/php/current"
 cp php.ini-production php.ini
 sed -i 's/^;extension=openssl/extension=openssl/' php.ini
