@@ -51,7 +51,7 @@ describe('native producer inputs', () => {
         expect(existsSync(join(fixture, '.env'))).toBe(false);
         expect(result.exitCode).toBe(2);
         expect(result.stderr.toString()).toBe(
-          'Usage: setup.sh {refresh [--check]|docker}\n',
+          'Usage: setup.sh {refresh [--check]|docker|hooks}\n',
         );
       } finally {
         rmSync(fixture, { recursive: true, force: true });

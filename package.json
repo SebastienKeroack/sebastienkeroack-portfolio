@@ -26,8 +26,6 @@
     "bun-types": "^1.4.5",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
-    "husky": "^9.1.7",
-    "lint-staged": "^17.6.3",
     "prettier": "^3.10.1",
     "stylelint": "^18.1.0",
     "stylelint-config-standard": "^41.1.0",
@@ -49,8 +47,7 @@
     "fix:all": "bun run --sequential --no-exit-on-error fix:eslint fix:prettier fix:phpcs fix:stylelint",
     "test:bun": "bun test",
     "test:php": "php core/php/vendor/bin/pest --configuration=core/php/phpunit.xml --colors=always --test-directory=test",
-    "test:all": "bun run --sequential --no-exit-on-error test:bun test:php",
-    "prepare": "husky"
+    "test:all": "bun run --sequential --no-exit-on-error test:bun test:php"
   },
   "license": "Apache-2.0"
 }

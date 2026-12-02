@@ -1,9 +1,0 @@
-# @see https://github.com/lint-staged/lint-staged#configuration
-'*.css':
-  - stylelint --config core/bun/.stylelintrc.yaml --ignore-path .gitignore
-'*.{js,mjs}':
-  - eslint --config core/bun/eslint.config.js
-'*.php':
-  - php core/php/vendor/bin/phpcs --standard=core/php/phpcs.xml
-'*.{css,json,js,md,mjs,php,yaml}':
-  - bun run lint:prettier

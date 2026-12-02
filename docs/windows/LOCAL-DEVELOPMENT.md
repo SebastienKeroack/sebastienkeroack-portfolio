@@ -63,13 +63,13 @@ If you want to refresh PHP dependencies instead:
 composer update --working-dir "core/php" --no-ansi --prefer-dist
 ```
 
-## 6. Prepare the repo
+## 6. Install Git hooks
 
 ```bash
-bun run prepare
+scoop install uv
+git submodule update --init --recursive
+bash setup.sh hooks
 ```
-
-This sets up the pre-commit hook.
 
 ## 7. Validate the setup
 

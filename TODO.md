@@ -36,8 +36,5 @@
 - **Enable multi-root workspace in VSCode**
   Move `node_modules`, `jsconfig.json`, `package.json`, and `bunfig.toml` inside the bun workspace.
 
-- **Replace .husky with native Git hooks**
-  Remove the `.husky` npm package and use PowerShell and Bash scripts for Git hooks.
-
 - **Protect `.env` secret variables**
   When building the project, if the `.env` file is missing, use `.env.example` to generate a protected `.env` file. Prompt the user in the command line to fill in each variable.

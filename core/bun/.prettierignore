@@ -23,7 +23,7 @@
 # General build and dependency
 .cache/
 .pytest_cache/
-.husky/_/
+.venv/
 AGENTS.md
 build/
 third_party/

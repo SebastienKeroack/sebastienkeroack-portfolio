@@ -36,6 +36,8 @@ The static image builds the site once on the builder's architecture with Bun's n
 
 Use `bun ci --ignore-scripts` and Java 17 or newer to run `bun run build` followed by `bun run lint:html-validator`. The checker reads the generated HTML offline. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
 
+With [uv](https://docs.astral.sh/uv/) installed, run `git submodule update --init --recursive` and `bash setup.sh hooks` to install the pinned Infra Git hooks.
+
 ## Verify a static image archive
 
 The static Bake target exports one OCI image index for `linux/amd64` and

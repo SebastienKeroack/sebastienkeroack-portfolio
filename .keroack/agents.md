@@ -1,5 +1,7 @@
 Run Bun tests (`bun test`), linters (`bun run lint:all`), and CI Python tests (`python3 -B -m unittest -v ci.test_build_image ci.test_verify_static_image`). Run `bun run build` followed by `bun run lint:html-validator` with Java 17 or newer to check the generated HTML offline.
 
+Run `python3 -B -m unittest -v ci.test_git_hooks` with uv to verify hook changes.
+
 Run `bash setup.sh refresh` to regenerate `AGENTS.md` from `.keroack/agents.md` and validate the repository map and versions against the pinned Infra.
 
 ## Repository map

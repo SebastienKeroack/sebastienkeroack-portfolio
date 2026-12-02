@@ -22,6 +22,7 @@
 
 # General build and dependency
 .husky/_/
+.venv/
 build/
 
 # PHP build and dependency

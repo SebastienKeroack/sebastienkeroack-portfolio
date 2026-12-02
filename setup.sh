@@ -1,5 +1,5 @@
 #!/bin/bash
-# Native gap: Compose does not seed a missing .env file or read the release from version.txt.
+# Native gap: Compose does not seed .env or read version.txt, and Git cannot migrate hook frameworks.
 # @author
 # Sébastien Kéroack <code@sebastienkeroack.com>
 # @copyright
@@ -12,10 +12,11 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-INFRA_PACKAGES="$PROJECT_ROOT/third_party/keroack/infra/provision/packages.sh"
+INFRA_ROOT="$PROJECT_ROOT/third_party/keroack/infra"
+INFRA_PACKAGES="$INFRA_ROOT/provision/packages.sh"
 
 ACTION="${1:-help}"
-USAGE="Usage: $0 {refresh [--check]|docker}"
+USAGE="Usage: $0 {refresh [--check]|docker|hooks}"
 if [ "$ACTION" = "refresh" ]; then
   if [ ! -f "$INFRA_PACKAGES" ]; then
     echo "error: third_party/keroack/infra is not initialized; run: git submodule update --init --recursive" >&2
@@ -51,6 +52,14 @@ case "$ACTION" in
     fi
     IFS= read -r PROJECT_VERSION < version.txt
     PROJECT_VERSION="$PROJECT_VERSION" docker compose --env-file .env -f ci/docker-compose.yaml up --build
+    ;;
+  hooks)
+    if [[ "$(git -C "$PROJECT_ROOT" config --local --get-all core.hooksPath)" == .husky/_ ]]; then
+      git -C "$PROJECT_ROOT" config --local --unset core.hooksPath
+      trap 'git -C "$PROJECT_ROOT" config --local --get core.hooksPath >/dev/null || git -C "$PROJECT_ROOT" config --local core.hooksPath .husky/_' EXIT
+    fi
+    uv run --directory "$PROJECT_ROOT" --locked python "$INFRA_ROOT/tools/cmd/project/install-git-hooks.py" "$PROJECT_ROOT" "$INFRA_ROOT"
+    trap - EXIT
     ;;
   help|-h|--help)
     echo "$USAGE"

@@ -1,0 +1,46 @@
+minimum_pre_commit_version: '4.6.2'
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # v6.0.0
+    hooks:
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: conventional-commit
+        name: Conventional Commits
+        language: pygrep
+        args: [--multiline, --negate]
+        entry: |
+          (?x)\A(?:(?:Merge|Revert|fixup!|squash!|amend!)[ ]
+          |(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([^()\r\n]+\))?!?:[ ])
+          \S[^\r\n]*
+        stages: [commit-msg]
+      - id: infra-refresh
+        name: Validate repository map, version and generated instructions
+        entry: bash setup.sh refresh --check
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: eslint
+        name: ESLint
+        entry: bun x --no-install eslint --config core/bun/eslint.config.js
+        language: system
+        files: \.(js|mjs)$
+      - id: stylelint
+        name: Stylelint
+        entry: bun x --no-install stylelint --config core/bun/.stylelintrc.yaml --ignore-path .gitignore
+        language: system
+        types: [css]
+      - id: phpcs
+        name: PHP_CodeSniffer
+        entry: bun run lint:phpcs
+        language: system
+        types: [php]
+      - id: format
+        name: Bun format check
+        entry: bun run lint:prettier
+        language: system
+        files: \.(css|json|js|md|mjs|php|yaml|yml)$
