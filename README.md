@@ -28,9 +28,9 @@ It is accessible at [sebastienkeroack.com](https://sebastienkeroack.com).
 ## Run locally
 
 Run `bash setup.sh docker` and open [localhost:8080](http://localhost:8080).
-Compose starts the full profile with Envoy, a loopback Lighttpd origin, and PHP-FPM. Set local contact form credentials in `.env` when needed.
+Compose starts the full profile with Envoy, a loopback Lighttpd origin, and PHP-FPM. The form defaults to Google's public reCAPTCHA test site key. To use your own key pair, set the public `RECAPTCHA_SITE_KEY` and its corresponding `RECAPTCHA_SECRET_KEY` in the local environment, then rebuild with Compose.
 
-Sites platform deploys the dual-architecture `runtime-static` image as one non-root container on port 8080. Envoy and Lighttpd run inside that container. The static image serves the built pages and shared project-logo sprite. The full profile adds PHP-FPM for the contact form.
+Sites platform deploys the dual-architecture `runtime-static` image as one non-root container on port 8080. Its Contact page links to the social profiles in the footer. The `full` build profile includes the contact form and its PHP endpoint.
 
 The static image builds the site once on the builder's architecture with Bun's native JavaScript and CSS minifiers. It skips JavaScript development dependency installation. Full builds reuse the Bun and Composer lockfile layers when only application sources change.
 

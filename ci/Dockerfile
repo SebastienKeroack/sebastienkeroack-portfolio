@@ -7,7 +7,7 @@ ARG COMPOSER_IMAGE=composer:2.11.3@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf
 FROM ${ENVOY_IMAGE} AS envoy
 FROM ${COMPOSER_IMAGE} AS composer
 
-FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS site
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS site-source
 
 COPY bunfig.toml jsconfig.json version.txt /workspace/
 COPY core/bun/bootstrap/init.mjs core/bun/bootstrap/path-manager.mjs /workspace/core/bun/bootstrap/
@@ -16,7 +16,15 @@ COPY core/bun/src/internal/ /workspace/core/bun/src/internal/
 COPY core/public_html /workspace/core/public_html
 
 ARG SOURCE_DATE_EPOCH
-RUN cd /workspace && bun core/bun/src/build.mjs
+
+FROM site-source AS site-static
+
+RUN cd /workspace && bun core/bun/src/build.mjs static
+
+FROM site-source AS site
+
+ARG RECAPTCHA_SITE_KEY
+RUN cd /workspace && bun core/bun/src/build.mjs full
 
 FROM ${BUN_IMAGE} AS bun-deps
 
@@ -105,7 +113,7 @@ ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/portfolio-start"]
 
 FROM frontend AS runtime-static
 
-COPY --from=site --exclude=**/*.php /workspace/build/public_html /var/www/public_html
+COPY --from=site-static /workspace/build/public_html /var/www/public_html
 CMD ["/etc/portfolio/lighttpd.conf"]
 
 FROM build AS validated-site

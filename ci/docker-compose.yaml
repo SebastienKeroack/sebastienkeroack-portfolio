@@ -31,6 +31,7 @@ services:
       args:
         RUN_LINT: '${BUILD_RUN_LINT:-true}'
         RUN_TESTS: '${BUILD_RUN_TESTS:-true}'
+        RECAPTCHA_SITE_KEY: '${RECAPTCHA_SITE_KEY:-}'
     ports: ['8080:8080']
     read_only: true
     restart: unless-stopped

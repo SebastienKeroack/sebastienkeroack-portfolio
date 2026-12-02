@@ -12,8 +12,8 @@
   ],
   "require": {
     "php": ">=8.2.12",
-    "phpmailer/phpmailer": "^7.3",
-    "monolog/monolog": "^3.13"
+    "ext-mbstring": "*",
+    "phpmailer/phpmailer": "^7.3"
   },
   "require-dev": {
     "squizlabs/php_codesniffer": "^4.0",

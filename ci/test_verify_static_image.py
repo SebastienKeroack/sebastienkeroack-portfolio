@@ -88,7 +88,7 @@ def fixture_layers(missing=None):
                            f'<source srcset="data:image/webp;base64,AAAA 1x, /{COVER_PATH} 2x">'
                            f'<img src="/{PHOTO_PATH}" srcset="/{PORTRAIT_PATH} 400w"></picture>')
             if name == "contact/contact.html":
-                heading += '<form id="contact-form"></form>'
+                heading += '<p id="contact-details"><a href="#social-links">Links</a></p>'
             head = ('<link rel="stylesheet" href="/assets/example.min.css">'
                     '<script src="/assets/example.min.js"></script>')
             upper[WEB + f"{lang}/{name}"] = page(
@@ -232,6 +232,17 @@ class VerifyStaticImage(unittest.TestCase):
         result = self.verify(digest)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("fr/projects/projects.html", result.stderr)
+
+    def test_refuses_unavailable_contact_form_in_static_image(self):
+        lower, upper = fixture_layers()
+        page = WEB + "fr/contact/contact.html"
+        upper[page] = upper[page].replace(b"</main>", b'<form id="contact-form"></form></main>')
+        archive = Archive()
+        descriptor = archive.image(lower, upper)
+        archive.write(self.archive, descriptor)
+        result = self.verify(descriptor["digest"])
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("expected Contact details for the static profile", result.stderr)
 
     def test_refuses_missing_referenced_image(self):
         digest = image_fixture(self.archive, missing=WEB + PHOTO_PATH)

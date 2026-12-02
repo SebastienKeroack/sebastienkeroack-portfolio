@@ -66,6 +66,7 @@ case "$ACTION" in
     nerdctl -n=k8s.io build --platform "$ARCH" \
       --build-arg "RUN_LINT=${BUILD_RUN_LINT:-true}" \
       --build-arg "RUN_TESTS=${BUILD_RUN_TESTS:-true}" \
+      --build-arg "RECAPTCHA_SITE_KEY=${RECAPTCHA_SITE_KEY:-}" \
       --target runtime-envoy -t "sebastienkeroack-portfolio-frontend:$PROJECT_VERSION" \
       -f ci/Dockerfile .
     ;;

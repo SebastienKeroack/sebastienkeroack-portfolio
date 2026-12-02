@@ -3,6 +3,61 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bundle } from '../src/internal/bundle.mjs';
 
+test('builds contact affordances and assets for the selected profile', async () => {
+  const scratch = join(globalThis.root, '.cache', 'bundle-tests');
+  await mkdir(scratch, { recursive: true });
+  const work = await mkdtemp(join(scratch, 'contact-'));
+  const src = join(work, 'public_html');
+  const out = join(work, 'build');
+  const page = Bun.file(join(out, 'public_html', 'en', 'contact.html'));
+  const script = join(src, 'assets', 'contact.mjs');
+  try {
+    await Bun.write(
+      join(src, 'en', 'contact.shtml'),
+      '<!--#include virtual="/en/_contact-{profile}.html"-->',
+    );
+    await Bun.write(
+      join(src, 'en', '_contact-%7Bprofile%7D.html'),
+      '<form id="contact-form"></form>',
+    );
+    await Bun.write(
+      join(src, 'en', '_contact-static.html'),
+      '<p id="contact-details">Links</p>',
+    );
+    await Bun.write(
+      join(src, 'en', '_contact-full.html'),
+      '<form id="contact-form" data-recaptcha-site-key></form>' +
+        '<script type="module" src="/assets/contact.mjs"></script>',
+    );
+
+    await Bun.write(join(src, 'en', 'submit.php'), '<?php echo 1;');
+    const php = Bun.file(join(out, 'public_html', 'en', 'submit.php'));
+
+    // The frontend controller does not belong to the static build's asset graph.
+    await bundle(src, out, { profile: 'static' });
+    expect((await page.text()).trim()).toBe(
+      '<p id="contact-details">Links</p>',
+    );
+    expect(await php.exists()).toBe(false);
+
+    await Bun.write(script, 'console.log("contact");');
+    await bundle(src, out, {
+      profile: 'full',
+      recaptchaSiteKey: 'public-fixture',
+    });
+    const html = await page.text();
+    expect(html).toContain('data-recaptcha-site-key="public-fixture"');
+    expect(html).toMatch(/src="\/assets\/[a-z0-9]+\.min\.js"/);
+    expect(html).not.toContain('contact-details');
+    expect(await php.exists()).toBe(true);
+    await expect(bundle(src, out, { profile: 'typo' })).rejects.toThrow(
+      'Unknown site profile',
+    );
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
 test('publishes and refreshes one hashed sprite from a shared stylesheet', async () => {
   const scratch = join(globalThis.root, '.cache', 'bundle-tests');
   await mkdir(scratch, { recursive: true });

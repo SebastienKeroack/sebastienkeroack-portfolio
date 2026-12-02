@@ -15,7 +15,7 @@
 
 namespace SKPortfolio\Forms;
 
-use SKPortfolio\Exceptions\Exception;
+use SKPortfolio\Lang;
 
 abstract class Form {
   /**
@@ -38,22 +38,24 @@ abstract class Form {
    */
   protected $result = null;
 
-  /**
-   * Adds a form input with a validation parser.
-   *
-   * @param string $key The key of the form input.
-   * @param callable $parser The validation parser for the form input.
-   */
-  protected function add(string $key, callable $parser): void {
-    try {
-      if (!isset($_POST[$key])) {
-        throw new Exception("The form field '<b>$key</b>' is required.");
-      }
-
-      $this->inputs[$key] = $parser($_POST[$key]);
-    } catch (Exception $e) {
-      $this->errors[] = $e->getMessage();
+  /** @param callable(string): ?string $parse */
+  protected function add(
+    string $key,
+    string $error,
+    callable $parse,
+    ?string $default = null,
+  ): void {
+    $value = array_key_exists($key, $_POST) ? $_POST[$key] : $default;
+    if (
+      !is_string($value) ||
+      !mb_check_encoding($value, 'UTF-8') ||
+      ($value = $parse($value)) === null
+    ) {
+      $this->errors[] = Lang::get($error);
+      return;
     }
+
+    $this->inputs[$key] = $value;
   }
 
   /**

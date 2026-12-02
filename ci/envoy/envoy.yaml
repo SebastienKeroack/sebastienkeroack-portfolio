@@ -40,6 +40,7 @@ static_resources:
                     typed_config:
                       '@type': type.googleapis.com/envoy.extensions.filters.http.compressor.v3.Compressor
                       response_direction_config:
+                        weaken_etag_on_compress: true
                         uncompressible_response_codes: [206]
                       compressor_library:
                         name: gzip

@@ -3,7 +3,6 @@
 namespace SKPortfolio\Test;
 
 use SKPortfolio\App;
-use SKPortfolio\Log;
 
 pest()->group('App');
 

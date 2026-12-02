@@ -1,8 +1,6 @@
 /* Copyright 2025 Sébastien Kéroack. All Rights Reserved.
 ============================================================================= */
 
-@import url('../utilities/inputs.css');
-
 main {
   justify-content: flex-start;
 
@@ -75,6 +73,16 @@ main {
       outline: none;
     }
 
+    :is(input, textarea):user-valid:where(
+        :not(:placeholder-shown, :hover, :focus)
+      ) {
+      border-color: green;
+    }
+
+    :is(input, textarea):user-invalid:where(:not(:hover, :focus)) {
+      border-color: red;
+    }
+
     > .h-separator {
       margin-bottom: 0;
     }
@@ -100,7 +108,6 @@ main {
 
     > iframe {
       border-width: 0;
-      display: none;
     }
   }
 }

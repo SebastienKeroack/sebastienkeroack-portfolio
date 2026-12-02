@@ -1,68 +1,114 @@
-/**
- * Implements client-side validation for the contact form, including input
- * validation using regular expressions and reCAPTCHA v2 integration.
- * Ensures that form fields meet the required criteria before submission.
- *
- * @author
- * Sébastien Kéroack <code@sebastienkeroack.com>
- * @copyright
- * 2025 Sébastien Kéroack. All rights reserved.
- * @license
- * https://github.com/SebastienKeroack/sebastienkeroack-portfolio/blob/main/LICENSE
- * Apache License
- */
+// # Native gap: The browser submits forms, but reCAPTCHA and iframe feedback need coordination.
 
-import { ReCAPTCHAV2 } from '/assets/scripts/forms/recaptcha.mjs';
+const form = document.getElementById('contact-form');
+const page = document.documentElement;
+const result = form.querySelector('iframe');
+const button = form.querySelector('button[type="submit"]');
+const captcha = form.querySelector('.g-recaptcha');
+const status = document.createElement('p');
+status.setAttribute('role', 'status');
+status.textContent = form.dataset.errorLabel;
+status.hidden = true;
+result.before(status);
 
-/**
- * Extends the ReCAPTCHAV2 class to implement validation for the contact form.
- * Adds validation rules for each input field and integrates reCAPTCHA v2.
- */
-export class Contact extends ReCAPTCHAV2 {
-  /**
-   * Constructor for the Contact class.
-   * Initializes the form and sets up validation rules for its fields.
-   */
-  constructor() {
-    // Call the parent class constructor with the form's ID.
-    super('contact-form');
+const drafts = ['subject', 'message'].map((name) => {
+  // Preserve the keys used by releases that already saved drafts.
+  const key = `undefined-store-${name}`;
+  const field = form.elements.namedItem(name);
+  field.value = localStorage.getItem(key) ?? field.value;
+  field.addEventListener('change', () =>
+    localStorage.setItem(key, field.value),
+  );
+  return key;
+});
 
-    // Add validation for the "name" input field.
-    this.add({
-      input: this.form.querySelector("input[name='name']"),
-      // Regex to validate names with letters, accents, spaces, and hyphens.
-      regex: /^[a-zàâçéèêëîïôûùüÿñæœ \-.]*$/i,
-    });
+let verified = false;
+let pending = false;
+let submitted = false;
+let widget;
 
-    // Add validation for the "email" input field.
-    this.add({
-      input: this.form.querySelector("input[name='email']"),
-      // Regex to validate email addresses.
-      regex:
-        /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$/,
-    });
-
-    // Add validation for the "tel" (telephone) input field.
-    this.add({
-      input: this.form.querySelector("input[name='tel']"),
-      // Regex to validate phone numbers with digits, spaces, and special chars.
-      regex: /^[0-9 .+\-()]*$/,
-      // Mark the field as optional.
-      optional: true,
-    });
-
-    // Add validation for the "subject" input field.
-    this.add({
-      input: this.form.querySelector("input[name='subject']"),
-      // Enable local storage caching for this field.
-      store: true,
-    });
-
-    // Add validation for the "message" textarea field.
-    this.add({
-      input: this.form.querySelector("textarea[name='message']"),
-      // Enable local storage caching for this field.
-      store: true,
-    });
-  }
+function updateButton() {
+  button.disabled = !verified || pending || submitted;
 }
+
+function verify(value) {
+  verified = value;
+  updateButton();
+}
+
+function applyResultTheme() {
+  const root = result.contentDocument?.documentElement;
+  if (root) root.dataset.theme = page.dataset.theme;
+}
+
+new MutationObserver(applyResultTheme).observe(page, {
+  attributeFilter: ['data-theme'],
+});
+
+form.addEventListener('submit', (event) => {
+  if (button.disabled) {
+    event.preventDefault();
+    return;
+  }
+  status.hidden = true;
+  result.hidden = true;
+  pending = true;
+  updateButton();
+});
+
+result.addEventListener('load', () => {
+  if (!pending) return;
+  pending = false;
+  const response = result.contentDocument;
+  const feedback = response?.querySelector('main > [data-value]');
+  if (feedback) {
+    response.documentElement.lang = page.lang;
+    response.documentElement.dir = page.dir;
+    applyResultTheme();
+    result.hidden = false;
+    result.height = Math.ceil(
+      feedback.parentElement.getBoundingClientRect().height,
+    );
+  } else {
+    status.hidden = false;
+  }
+
+  submitted = feedback?.dataset.value === 'true';
+  if (submitted) {
+    button.style.width = getComputedStyle(button).width;
+    button.textContent = form.dataset.submittedLabel;
+    for (const key of drafts) localStorage.removeItem(key);
+    updateButton();
+  } else {
+    verify(false);
+    globalThis.grecaptcha.reset(widget);
+  }
+});
+
+globalThis.recaptchaOnLoad = () => {
+  delete globalThis.recaptchaOnLoad;
+  widget = globalThis.grecaptcha.render(captcha, {
+    sitekey: form.dataset.recaptchaSiteKey,
+    tabindex: Number(captcha.dataset.tabindex),
+    theme: page.dataset.theme,
+    callback: () => verify(true),
+    'expired-callback': () => verify(false),
+    'error-callback': () => {
+      verify(false);
+      status.hidden = false;
+    },
+  });
+};
+
+const script = document.createElement('script');
+const query = new URLSearchParams({
+  hl: page.lang,
+  onload: 'recaptchaOnLoad',
+  render: 'explicit',
+});
+script.src = `https://www.google.com/recaptcha/api.js?${query}`;
+script.addEventListener('error', () => {
+  delete globalThis.recaptchaOnLoad;
+  status.hidden = false;
+});
+document.head.append(script);

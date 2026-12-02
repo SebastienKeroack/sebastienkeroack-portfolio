@@ -11,7 +11,11 @@ import {
 import { Version } from './version.mjs';
 
 const siteOrigin = 'https://sebastienkeroack.com';
-const pages = new Bun.Glob('**/*.{html,shtml,php}');
+const profilePages = new Map([
+  ['static', new Bun.Glob('**/*.{html,shtml}')],
+  ['full', new Bun.Glob('**/*.{html,shtml,php}')],
+]);
+const testRecaptchaSiteKey = '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI';
 const publicFiles = new Bun.Glob('**/{.htaccess,favicon*.{ico,jpeg,png,svg}}');
 const bundles = new Map([
   ['.css', '.css'],
@@ -35,11 +39,17 @@ function sitePath(root, file) {
   return '/' + relative(root, file).split(sep).join('/');
 }
 
-async function renderPage(src, pathname, asset, chain = []) {
+async function renderPage(src, pathname, asset, options, chain = []) {
   const path = join(src, pathname);
   const php = extname(path) === '.php';
   const references = new Set();
   const rewriter = new globalThis.HTMLRewriter();
+
+  rewriter.on('form[data-recaptcha-site-key]', {
+    element(form) {
+      form.setAttribute('data-recaptcha-site-key', options.recaptchaSiteKey);
+    },
+  });
 
   async function rewriteUrl(value) {
     if (
@@ -89,12 +99,15 @@ async function renderPage(src, pathname, asset, chain = []) {
           /^#include\s+virtual=["'](\/(?!\/)[^"']+)["']\s*$/,
         );
         if (!include) return;
-        const next = new URL(include[1], siteOrigin).pathname;
+        const next = new URL(
+          include[1].replace('{profile}', options.profile),
+          siteOrigin,
+        ).pathname;
         if (chain.includes(next) || next === pathname)
           throw new Error(
             `Recursive SSI include: ${[...chain, pathname, next].join(' → ')}`,
           );
-        const fragment = await renderPage(src, next, asset, [
+        const fragment = await renderPage(src, next, asset, options, [
           ...chain,
           pathname,
         ]);
@@ -161,7 +174,14 @@ async function replaceSite(candidate, destination, previous) {
   }
 }
 
-export async function bundle(src, out) {
+export async function bundle(
+  src,
+  out,
+  { profile = 'full', recaptchaSiteKey = testRecaptchaSiteKey } = {},
+) {
+  const pages = profilePages.get(profile);
+  if (!pages) throw new Error(`Unknown site profile: ${profile}`);
+  const options = { profile, recaptchaSiteKey };
   const version = await Version.load(globalThis.path.versionPath);
   const name = basename(src);
   await mkdir(out, { recursive: true });
@@ -247,7 +267,7 @@ export async function bundle(src, out) {
     for (const file of Array.from(pages.scanSync({ cwd: src })).sort()) {
       if (basename(file).startsWith('_')) continue;
       const pathname = '/' + file.split(sep).join('/');
-      const page = await renderPage(src, pathname, asset);
+      const page = await renderPage(src, pathname, asset, options);
       const output = pathname.replace(/\.shtml$/, '.html');
       await Bun.write(join(candidate, output), page.html);
       manifest.pages[pathname] = { output, assets: page.references };

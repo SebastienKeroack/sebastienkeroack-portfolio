@@ -3,6 +3,7 @@ import { extname } from 'node:path';
 
 // The origin of a running runtime-static image: http://127.0.0.1:18271, say.
 const base = process.env.PORTFOLIO_STATIC_URL;
+const full = process.env.PORTFOLIO_FULL_URL;
 
 const refresh = 'content="0; url=';
 const php = '<?php';
@@ -23,6 +24,11 @@ const assetTypes = {
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
 };
+const fixedIcons = new Set([
+  '/favicon.ico',
+  '/favicon.svg',
+  '/assets/images/icons/favicon-1x1.png',
+]);
 const post = {
   method: 'POST',
   body: new URLSearchParams({
@@ -98,6 +104,31 @@ const rows = [
 
 // Without a URL there is no server to ask.
 describe.skipIf(!base)('the static profile', () => {
+  test('revalidates gzip responses without serving the page body', async () => {
+    const url = new URL('/en/about', base);
+    const headers = { 'accept-encoding': 'gzip' };
+    const first = await fetch(url, { headers });
+    expect(first.status).toBe(200);
+    expect(first.headers.get('content-encoding')).toBe('gzip');
+    const validator = first.headers.get('etag');
+    expect(validator).toMatch(/^W\/".+"$/);
+    await first.arrayBuffer();
+    const second = await fetch(url, {
+      headers: { ...headers, 'if-none-match': validator },
+    });
+    expect(second.status).toBe(304);
+    expect(await second.text()).toBe('');
+  });
+
+  test('keeps localized missing assets out of the immutable cache', async () => {
+    const response = await fetch(new URL('/fr/ffffffff.webp', base));
+    expect(response.status).toBe(404);
+    expect(response.headers.get('cache-control') ?? '').not.toContain(
+      'immutable',
+    );
+    expect(await response.text()).toContain(fr404);
+  });
+
   for (const [path, status, location, content, lacks = [], init] of rows)
     test(`${init?.method ?? 'GET'} ${path}`, async () => {
       const response = await fetch(new URL(path, base), {
@@ -195,32 +226,35 @@ describe.skipIf(!base)('the static profile', () => {
     expect(sprite.status).toBe(200);
     expect(sprite.headers.get('content-type')).toContain('image/svg+xml');
     expect(sprite.headers.get('cache-control')).toContain('immutable');
+    const bytes = await fetch(new URL(sprites[0], base), {
+      headers: { range: 'bytes=0-15', 'accept-encoding': 'gzip' },
+    });
+    expect(bytes.status).toBe(206);
+    expect(bytes.headers.get('content-encoding')).toBeNull();
+    expect(bytes.headers.get('content-range')).toMatch(/^bytes 0-15\/\d+$/);
+    expect((await bytes.arrayBuffer()).byteLength).toBe(16);
   });
 
   for (const lang of ['en', 'fr']) {
     test(`links ${lang} navigation directly to the directory routes`, async () => {
       const page = await fetch(new URL(`/${lang}/contact/`, base));
       const hrefs = [];
-      let action;
+      const html = await page.text();
       new globalThis.HTMLRewriter()
         .on('header a', {
           element(link) {
             hrefs.push(link.getAttribute('href'));
           },
         })
-        .on('form#contact-form', {
-          element(form) {
-            action = form.getAttribute('action');
-          },
-        })
-        .transform(await page.text());
+        .transform(html);
       expect(hrefs).toEqual(
         ['', '', 'experience/', 'projects/', 'contact/'].map(
           (directory) => `/${lang}/${directory}`,
         ),
       );
-      expect(new URL(action, page.url).pathname).toBe(
-        `/${lang}/contact/contact-form-submit.php`,
+      expect(html).toContain('id="contact-details"');
+      expect(html).not.toMatch(
+        /id="contact-form"|recaptcha|contact-form-submit\.php|\/assets\/scripts\/forms\//,
       );
     });
 
@@ -256,7 +290,7 @@ describe.skipIf(!base)('the static profile', () => {
   }
 
   for (const path of ['/en/about', '/fr/about'])
-    test(`serves every asset of ${path} as immutable`, async () => {
+    test(`caches the fingerprinted assets and revalidates icons on ${path}`, async () => {
       const page = await fetch(new URL(path, base), {
         redirect: 'manual',
       });
@@ -281,9 +315,13 @@ describe.skipIf(!base)('the static profile', () => {
           redirect: 'manual',
         });
         expect(response.status, asset).toBe(200);
-        expect(response.headers.get('cache-control'), asset).toContain(
-          'immutable',
-        );
+        const cache = response.headers.get('cache-control');
+        if (fixedIcons.has(asset)) {
+          expect(cache, asset).toContain('no-cache');
+          expect(cache, asset).not.toContain('immutable');
+        } else {
+          expect(cache, asset).toContain('immutable');
+        }
 
         const extension = extname(asset);
         const type = assetTypes[extension];
@@ -309,4 +347,25 @@ describe.skipIf(!base)('the static profile', () => {
         }
       }
     });
+});
+
+describe.skipIf(!full)('the full contact profile', () => {
+  for (const lang of ['en', 'fr']) {
+    test(`serves the configured form and canonical endpoint in ${lang}`, async () => {
+      const page = await fetch(new URL(`/${lang}/contact/`, full));
+      expect(page.status).toBe(200);
+      const html = await page.text();
+      expect(html).toContain('id="contact-form"');
+      expect(html).toMatch(/data-recaptcha-site-key="[^"]+"/);
+      expect(html).toMatch(/src="\/assets\/scripts\/forms\/[^"]+\.min\.js"/);
+      expect(html).not.toContain('id="contact-details"');
+      const endpoint = new URL('contact-form-submit.php', page.url);
+      const redirect = await fetch(endpoint, { redirect: 'manual' });
+      expect(redirect.status).toBe(302);
+      expect(redirect.headers.get('location')).toBe(`/${lang}/contact/`);
+      const invalid = await fetch(endpoint, post);
+      expect(invalid.status).toBe(200);
+      expect(await invalid.text()).toMatch(/data-value=['"]false['"]/);
+    });
+  }
 });

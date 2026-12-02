@@ -1,0 +1,34 @@
+      <form id="contact-form" action="contact-form-submit.php" method="post" target="contact-form-target"
+        data-recaptcha-site-key data-submitted-label="Submitted!" data-error-label="Unable to submit. Please try again.">
+        <label>
+          <input autocomplete="name" maxlength="255" name="name" required placeholder="Name" tabindex="1" type="text">
+          <span>Name</span>
+        </label>
+        <label>
+          <input autocomplete="email" maxlength="255" name="email" required placeholder="E-mail" tabindex="2" type="email">
+          <span>E-mail</span>
+        </label>
+        <label>
+          <input autocomplete="tel" maxlength="255" name="tel" placeholder="Phone (optional)" tabindex="3" type="tel">
+          <span>Phone (optional)</span>
+        </label>
+        <label>
+          <input maxlength="255" name="subject" required placeholder="Subject" tabindex="4" type="text">
+          <span>Subject</span>
+        </label>
+        <label>
+          <textarea name="message" required maxlength="16384" placeholder="Type your message details here..." tabindex="5"></textarea>
+          <span>Message</span>
+        </label>
+        <div class="h-separator"></div>
+        <small>
+          By submitting this form, you agree to be responsible for its content and to comply with local and international laws.
+          You also agree not to use this form to send spam or unsolicited commercial messages.
+        </small>
+        <fieldset>
+          <div class="g-recaptcha" data-tabindex="6"></div>
+          <button disabled type="submit" tabindex="7">Submit Now</button>
+        </fieldset>
+        <iframe hidden name="contact-form-target" title="Contact form result"></iframe>
+      </form>
+      <script type="module" src="/assets/scripts/forms/contact.mjs"></script>

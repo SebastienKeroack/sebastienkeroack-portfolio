@@ -52,49 +52,7 @@
         <div class="favicon"></div>
         <h1>Contact</h1>
       </div>
-      <form id="contact-form" action="contact-form-submit.php" method="post" target="contact-form-target">
-        <label>
-          <input autocomplete="name" maxlength="255" name="name" placeholder="Nom" tabindex="1" type="text">
-          <span>Nom</span>
-        </label>
-        <label>
-          <input autocomplete="email" maxlength="255" name="email" placeholder="E-mail" tabindex="2" type="email">
-          <span>E-mail</span>
-        </label>
-        <label>
-          <input autocomplete="tel" maxlength="255" name="tel" placeholder="Téléphone (optionnel)" tabindex="3" type="tel">
-          <span>Téléphone (optionnel)</span>
-        </label>
-        <label>
-          <input maxlength="255" name="subject" placeholder="Sujet" tabindex="4" type="text">
-          <span>Sujet</span>
-        </label>
-        <label>
-          <textarea name="message" placeholder="Tapez les détails de votre message ici..." tabindex="5"></textarea>
-          <span>Message</span>
-        </label>
-        <div class="h-separator"></div>
-        <small>
-          En soumettant ce formulaire, vous acceptez d'être responsable de son contenu et de respecter les lois locales et internationales.
-          Vous acceptez également de ne pas utiliser ce formulaire pour envoyer du spam ou des messages publicitaires non sollicités.
-        </small>
-        <fieldset>
-          <div class="g-recaptcha" data-tabindex="6"></div>
-          <button disabled type="submit" tabindex="7">Activer JS</button>
-        </fieldset>
-        <iframe name="contact-form-target"></iframe>
-      </form>
-      <script type="module">
-        import { Contact } from '/assets/scripts/forms/contact.mjs';
-        const form = new Contact();
-        window.recaptchaOnLoad = () => { form.rcRender(6); };
-
-        const recaptchaScript = document.createElement("script");
-        recaptchaScript.src = 'https://www.google.com/recaptcha/api.js?hl=fr&onload=recaptchaOnLoad&render=explicit';
-        recaptchaScript.async = true;
-        recaptchaScript.defer = true;
-        document.head.appendChild(recaptchaScript);
-      </script>
+      <!--#include virtual="/fr/contact/_contact-{profile}.html"-->
     </main>
     <!--#include virtual="/_footer.html"-->
   </body>

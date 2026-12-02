@@ -19,18 +19,12 @@ namespace SKPortfolio\Forms;
 use SKPortfolio\Exceptions\Exception;
 
 class ReCAPTCHAV2 extends Form {
-  /**
-   * Constructor method for the ReCAPTCHAV2 class.
-   * Adds a validation rule for the 'g-recaptcha-response' input field.
-   */
   public function __construct() {
-    $this->add('g-recaptcha-response', function ($x) {
-      if (empty($x)) {
-        throw new Exception('unset_captcha');
-      }
-
-      return $x;
-    });
+    $this->add(
+      'g-recaptcha-response',
+      'unset_captcha',
+      static fn(string $value): ?string => $value ?: null,
+    );
   }
 
   /** @throws Exception if verification fails. */

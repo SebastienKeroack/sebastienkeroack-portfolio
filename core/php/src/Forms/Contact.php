@@ -21,52 +21,54 @@ use SKPortfolio\Exceptions\Exception;
 use SKPortfolio\Lang;
 
 final class Contact extends ReCAPTCHAV2 {
-  /**
-   * Constructor method for the Contact class.
-   * Adds validation rules for various form input fields.
-   */
   public function __construct() {
     parent::__construct();
-    $this->add('name', function (string $x): string {
-      $x = substr(strip_tags($x), 0, 255);
-      if (empty($x) || !preg_match("/^[a-zàâçéèêëîïôûùüÿñæœ \-.]*$/i", $x)) {
-        throw new Exception('invalid_name');
-      }
 
-      return $x;
-    });
-    $this->add('email', function (string $x): string {
-      $x = substr(strip_tags($x), 0, 255);
-      if (!PHPMailer::validateAddress($x)) {
-        throw new Exception('invalid_email');
-      }
-
-      return $x;
-    });
-    $this->add('tel', function (string $x): string {
-      $x = substr(strip_tags($x), 0, 255);
-      if (!preg_match('/^[0-9 .+\-()]*$/', $x)) {
-        throw new Exception('invalid_tel');
-      }
-
-      return $x;
-    });
-    $this->add('subject', function (string $x): string {
-      $x = substr(strip_tags($x), 0, 255);
-      if (empty($x)) {
-        throw new Exception('invalid_subject');
-      }
-
-      return $x;
-    });
-    $this->add('message', function (string $x): string {
-      $x = substr(strip_tags($x), 0, 16384);
-      if (empty($x)) {
-        throw new Exception('invalid_message');
-      }
-
-      return $x;
-    });
+    $fields = [
+      'name' => [
+        null,
+        static fn(string $x): bool => preg_match(
+          '/^[a-zàâçéèêëîïôûùüÿñæœ .-]+$/iu',
+          $x,
+        ) === 1,
+      ],
+      'email' => [null, PHPMailer::validateAddress(...)],
+      'tel' => [
+        '',
+        static fn(string $x): bool => preg_match('/^[0-9 .+\-()]*$/', $x) === 1,
+      ],
+      'subject' => [null, static fn(string $x): bool => !empty($x)],
+    ];
+    foreach ($fields as $key => [$default, $valid]) {
+      $this->add(
+        $key,
+        "invalid_$key",
+        static function (string $value) use ($valid): ?string {
+          // HTML maxlength counts UTF-16 code units.
+          $limit = 255;
+          $value = mb_substr(strip_tags($value), 0, $limit, 'UTF-8');
+          $utf16 = mb_convert_encoding($value, 'UTF-16LE', 'UTF-8');
+          $value = mb_convert_encoding(
+            mb_strcut($utf16, 0, $limit * 2, 'UTF-16LE'),
+            'UTF-8',
+            'UTF-16LE',
+          );
+          return $valid($value) ? $value : null;
+        },
+        $default,
+      );
+    }
+    $this->add(
+      'message',
+      'invalid_message',
+      static fn(string $value): ?string => mb_strcut(
+        strip_tags($value),
+        0,
+        16384,
+        'UTF-8',
+      ) ?:
+      null,
+    );
   }
 
   /**

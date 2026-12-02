@@ -135,6 +135,7 @@ class Page(HTMLParser):
         self.tags = set()
         self.language = None
         self.contact_form = False
+        self.contact_details = False
         self.unresolved_include = False
         self.headings = {"h1": set(), "h2": set()}
         self.heading = None
@@ -151,6 +152,8 @@ class Page(HTMLParser):
             self.language = attrs.get("lang")
         if tag == "form" and attrs.get("id") == "contact-form":
             self.contact_form = True
+        if attrs.get("id") == "contact-details":
+            self.contact_details = True
         if tag in self.headings:
             self.heading, self.heading_text = tag, []
         if tag == "script":
@@ -225,6 +228,30 @@ def verify_files(root, *, legacy=False, multi_platform=True):
                 evidence["/" + name] = sha256(stream)
         return evidence["/" + name]
 
+    if legacy:
+        expected_contact = (True, False)
+        contact_requirement = "the legacy contact form"
+        for installed, expected in LEGACY_NGINX.items():
+            allowed = {expected}
+            if installed == "etc/nginx/server.conf" and not multi_platform:
+                allowed.add(LEGACY_IPV4)
+            require(record(installed) in allowed, f"/{installed} differs from the published config")
+    else:
+        expected_contact = (False, True)
+        contact_requirement = "Contact details for the static profile"
+        configs = Path(__file__).resolve().parent / "envoy"
+        for source, installed in (
+            ("envoy.yaml", "etc/portfolio/envoy.yaml"),
+            ("lighttpd.conf", "etc/portfolio/lighttpd.conf"),
+            ("start.sh", "usr/local/bin/portfolio-start"),
+        ):
+            require(record(installed) == hashlib.sha256((configs / source).read_bytes()).hexdigest(),
+                    f"/{installed} differs from ci/envoy/{source}")
+        for binary in ("usr/local/bin/envoy", "usr/sbin/lighttpd", "usr/bin/tini"):
+            record(binary)
+        require(not image_path(root, "etc/portfolio/fastcgi.conf").exists(),
+                "unexpected FastCGI configuration in the static image")
+
     web = image_path(root, WEB_ROOT)
     require(web.is_dir(), f"missing web root: /{WEB_ROOT}")
     for directory, subdirectories, files in os.walk(web, onerror=walk_error):
@@ -268,28 +295,8 @@ def verify_files(root, *, legacy=False, multi_platform=True):
             require(any(asset.endswith((".jpeg", ".webp")) for asset in assets),
                     f"expected a local fingerprinted image: /{image_name}")
         if name.endswith("/contact/contact.html"):
-            require(page.contact_form, f"expected the contact form: /{image_name}")
-
-    if legacy:
-        for installed, expected in LEGACY_NGINX.items():
-            allowed = {expected}
-            if installed == "etc/nginx/server.conf" and not multi_platform:
-                allowed.add(LEGACY_IPV4)
-            require(record(installed) in allowed, f"/{installed} differs from the published config")
-        return evidence
-
-    configs = Path(__file__).resolve().parent / "envoy"
-    for source, installed in (
-        ("envoy.yaml", "etc/portfolio/envoy.yaml"),
-        ("lighttpd.conf", "etc/portfolio/lighttpd.conf"),
-        ("start.sh", "usr/local/bin/portfolio-start"),
-    ):
-        require(record(installed) == hashlib.sha256((configs / source).read_bytes()).hexdigest(),
-                f"/{installed} differs from ci/envoy/{source}")
-    for binary in ("usr/local/bin/envoy", "usr/sbin/lighttpd", "usr/bin/tini"):
-        record(binary)
-    require(not image_path(root, "etc/portfolio/fastcgi.conf").exists(),
-            "unexpected FastCGI configuration in the static image")
+            require((page.contact_form, page.contact_details) == expected_contact,
+                    f"expected {contact_requirement}: /{image_name}")
     return evidence
 
 
