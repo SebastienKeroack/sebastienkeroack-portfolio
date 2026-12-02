@@ -33,14 +33,12 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       'repository',
     ]);
     expect(image.repository).toBe(
-      'registry.mgmt.yqb1.keroack.internal:18443/sites/portfolio-static',
+      'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-static',
     );
     expect(image.platforms).toEqual(['linux/amd64', 'linux/arm64']);
     expect(image.build_paths.filter((path) => !exists(path))).toEqual([]);
     expect(exists(descriptor.bake_file)).toBe(true);
-    const { dockerfile, platforms } = JSON.parse(read(descriptor.bake_file))
-      .target.static;
-    expect(image.platforms).toEqual(platforms);
+    const { dockerfile } = JSON.parse(read(descriptor.bake_file)).target.static;
     expect(image.build_paths).toContain(dockerfile);
     expect(image.build_paths).not.toContain('.keroack/images.json');
     expect(image.build_paths).not.toContain(descriptor.bake_file);
@@ -53,7 +51,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     ).toEqual({ address: '::', port_value: 8080, ipv4_compat: true });
   });
 
-  test("builds both Linux architectures from the recipe's static stage", () => {
+  test('selects the static stage with platforms owned by the descriptor', () => {
     expect(exists('.keroack/images.json')).toBe(true);
     const { bake_file } = JSON.parse(read('.keroack/images.json'));
     expect(exists(bake_file)).toBe(true);
@@ -63,7 +61,6 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       context: '.',
       dockerfile: 'ci/Dockerfile',
       target: 'runtime-static',
-      platforms: ['linux/amd64', 'linux/arm64'],
     });
     expect(read('ci/Dockerfile')).toMatch(/^FROM \S+ AS runtime-static$/m);
   });
