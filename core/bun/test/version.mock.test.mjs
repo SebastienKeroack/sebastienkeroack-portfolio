@@ -1,7 +1,8 @@
 /**
  * Integration test for the version syncing workflow.
- * Verifies that the Version class correctly updates version.txt and
- * package.json using version.txt as the source of truth.
+ * Verifies that the Version class writes canonical leading-v SemVer to
+ * version.txt and bare SemVer to package.json using version.txt as the source
+ * of truth.
  *
  * @author
  * Sébastien Kéroack <code@sebastienkeroack.com>
@@ -18,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Version } from '../src/internal/version.mjs';
 
 describe('Version', () => {
-  const versionText = '  1.2.3  \r\n\r\n## Also at:\r\n## - package.json\r\n';
+  const versionText = '  v1.2.3  \r\n';
   let tempDir;
   let versionPath;
   let packagePath;
@@ -34,7 +35,7 @@ describe('Version', () => {
 
   afterEach(() => rmSync(tempDir, { recursive: true, force: true }));
 
-  test('Sync version.txt and the root package version, preserving metadata order', async () => {
+  test('Sync version.txt (leading v) and root package.json (bare SemVer), preserving metadata order', async () => {
     const metadata = {
       nested: { version: 'nested', keep: [true, { version: 'deeper' }] },
       name: 'test-package',
@@ -50,7 +51,7 @@ describe('Version', () => {
       Bun.file(packagePath).text(),
     ]);
 
-    expect(text).toBe(`1.2.3\n\n## Also at:\n## - package.json\n`);
+    expect(text).toBe('v1.2.3\n');
     expect(JSON.parse(json)).toEqual({ ...metadata, version: '1.2.3' });
     expect(json).toBe(
       `${JSON.stringify({ ...metadata, version: '1.2.3' }, null, 2)}\n`,

@@ -3,6 +3,7 @@
 # ==============================================================================
 
 # Local configuration and environment files (not tracked in git)
+.cache/
 .local/
 .env
 

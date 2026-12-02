@@ -1,4 +1,5 @@
 #!/bin/bash
+# Native gap: Bun and Docker lack a single entrypoint for portfolio image builds and Infra refresh checks.
 # @author
 # Sébastien Kéroack <code@sebastienkeroack.com>
 # @copyright
@@ -8,6 +9,39 @@
 # Apache License
 # ==============================================================================
 
+set -euo pipefail
+
+PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+INFRA_PACKAGES="$PROJECT_ROOT/third_party/keroack/infra/provision/packages.sh"
+
+ACTION="${1:-help}"
+if [ "$ACTION" = "refresh" ]; then
+  if [ ! -f "$INFRA_PACKAGES" ]; then
+    echo "error: third_party/keroack/infra is not initialized; run: git submodule update --init --recursive" >&2
+    exit 1
+  fi
+  if [ "${2:-}" = "--check" ]; then
+    tmp_agents="$(mktemp)"
+    trap 'rm -f -- "$tmp_agents"' EXIT
+    bash "$INFRA_PACKAGES" project agents --root "$PROJECT_ROOT" > "$tmp_agents"
+    if ! cmp -s "$tmp_agents" "$PROJECT_ROOT/AGENTS.md"; then
+      echo "error: AGENTS.md differs from the pinned Infra rendering; run: bash setup.sh refresh" >&2
+      exit 1
+    fi
+  elif [ -z "${2:-}" ]; then
+    tmp_agents="$(mktemp)"
+    trap 'rm -f -- "$tmp_agents"' EXIT
+    bash "$INFRA_PACKAGES" project agents --root "$PROJECT_ROOT" > "$tmp_agents"
+    mv "$tmp_agents" "$PROJECT_ROOT/AGENTS.md"
+  else
+    echo "Usage: $0 refresh [--check]" >&2
+    exit 1
+  fi
+  bash "$INFRA_PACKAGES" project map --root "$PROJECT_ROOT"
+  bash "$INFRA_PACKAGES" project check-versions --root "$PROJECT_ROOT"
+  exit 0
+fi
+
 # Shell options:
 # -e: abort script if one command fails
 # -u: error if undefined variable used
@@ -15,8 +49,7 @@
 # -o pipefail: entire command fails if pipe fails. watch out for yes | ...
 # -o history: record shell history
 # -o allexport: export all functions and variables to be available to subscripts
-set -a; source .envrc; set +a
-set -eu
+set -a; source "$PROJECT_ROOT/.envrc"; set +a
 
 # Generate .env if it does not exist
 if [ ! -f ".env" ]; then
@@ -25,7 +58,6 @@ if [ ! -f ".env" ]; then
   source .env
 fi
 
-ACTION="${1:-help}"
 case "$ACTION" in
   docker)
     # Create build directory if it doesn't exist
@@ -129,6 +161,7 @@ EOF
     echo "Usage: $0 <action>"
     echo ""
     echo "Actions:"
+    echo "  refresh      - Render AGENTS.md from Infra and check map and version.txt"
     echo "  docker       - Build Docker images"
     echo "  kubernetes   - Build Kubernetes images"
     ;;

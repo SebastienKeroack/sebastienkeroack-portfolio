@@ -21,8 +21,11 @@
 # ==============================================================================
 
 # General build and dependency
+.cache/
 .husky/_/
+AGENTS.md
 build/
+third_party/
 
 # PHP build and dependency
 composer.lock

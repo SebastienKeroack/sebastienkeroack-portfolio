@@ -1,6 +1,7 @@
 /**
- * Provides version management utilities for the project, using version.txt as
- * the source of truth and package.json as a synced consumer of that version.
+ * Provides version management utilities for the project, using version.txt
+ * (strict SemVer 2.0.0 with leading `v`) as the source of truth and
+ * package.json (bare SemVer 2.0.0) as a synced consumer of that version.
  *
  * @author
  * Sébastien Kéroack <code@sebastienkeroack.com>
@@ -12,7 +13,7 @@
  */
 
 const VERSION_PATTERN =
-  /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+  /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$/;
 
 function normalizeVersion(version) {
   const normalizedVersion = String(version).trim();
@@ -24,37 +25,27 @@ function normalizeVersion(version) {
   return normalizedVersion;
 }
 
-function getFirstVersionLine(text) {
-  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+function getSingleVersionLine(text) {
+  const stripped = String(text)
+    .replace(/^\uFEFF/, '')
+    .replace(/\r?\n$/, '');
 
-  for (const line of lines) {
-    const trimmedLine = line.trim();
-    if (!trimmedLine || trimmedLine.startsWith('#')) continue;
-    return normalizeVersion(trimmedLine);
-  }
+  if (!stripped.trim()) throw new Error('Missing version string');
+  if (/[\r\n]/.test(stripped))
+    throw new Error('version.txt must contain a single version line');
 
-  throw new Error('Missing version string');
+  return normalizeVersion(stripped);
 }
 
 /**
- * Replaces the first non-empty, non-comment line of version.txt.
+ * Formats a strict single-line version.txt payload.
  *
- * @param {string} text - The current version.txt contents.
- * @param {string} version - The normalized version string to write.
- * @returns {string} Updated version.txt contents with trailing newline.
+ * @param {string} _text - Ignored previous version.txt contents.
+ * @param {string} version - The normalized leading-v SemVer string to write.
+ * @returns {string} Updated single-line version.txt contents with trailing newline.
  */
-export function replaceVersionText(text, version) {
-  const normalizedVersion = normalizeVersion(version);
-  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
-  const versionLineIndex = lines.findIndex((line) => {
-    const trimmedLine = line.trim();
-    return trimmedLine && !trimmedLine.startsWith('#');
-  });
-
-  if (versionLineIndex === -1) return `${normalizedVersion}\n`;
-
-  lines[versionLineIndex] = normalizedVersion;
-  return `${lines.join('\n').replace(/\n*$/, '')}\n`;
+export function replaceVersionText(_text, version) {
+  return `${normalizeVersion(version)}\n`;
 }
 
 /**
@@ -64,9 +55,9 @@ export class Version {
   #value = '';
 
   /**
-   * Constructs a Version instance with the provided version string.
+   * Constructs a Version instance with the provided leading-v SemVer string.
    *
-   * @param {string} version - Version string.
+   * @param {string} version - Leading-v SemVer 2.0.0 string.
    */
   constructor(version) {
     this.#value = normalizeVersion(version);
@@ -85,19 +76,19 @@ export class Version {
   }
 
   /**
-   * Extracts the version string from version.txt contents.
+   * Extracts the strict single-line leading-v SemVer string from version.txt contents.
    *
    * @param {string} text - version.txt contents.
-   * @returns {string} The normalized version string.
+   * @returns {string} The normalized leading-v SemVer string.
    */
   static extract(text) {
-    return getFirstVersionLine(text);
+    return getSingleVersionLine(text);
   }
 
   /**
-   * Normalizes a version string.
+   * Normalizes a leading-v SemVer 2.0.0 string.
    *
-   * @param {string} version - Version string.
+   * @param {string} version - Leading-v SemVer string.
    * @returns {string} The normalized version string.
    */
   static normalize(version) {
@@ -105,16 +96,25 @@ export class Version {
   }
 
   /**
-   * Returns the version as a string.
+   * Returns the canonical leading-v SemVer string (e.g. `v0.4.1`).
    *
-   * @returns {string} The version string.
+   * @returns {string} The canonical version string.
    */
   toString() {
     return this.#value;
   }
 
   /**
-   * Writes the version to version.txt and package.json.
+   * Returns the bare SemVer 2.0.0 string without leading `v` for package.json (e.g. `0.4.1`).
+   *
+   * @returns {string} The bare SemVer string.
+   */
+  toPackageVersion() {
+    return this.#value.slice(1);
+  }
+
+  /**
+   * Writes the canonical leading-v version to version.txt and bare SemVer to package.json.
    *
    * @param {string} versionPath - Path to the version.txt file.
    * @param {string} packagePath - Path to the package.json file.
@@ -135,7 +135,7 @@ export class Version {
     if (!Object.hasOwn(packageJson, 'version'))
       throw new Error('package.json must have a root version');
 
-    packageJson.version = this.#value;
+    packageJson.version = this.toPackageVersion();
     await Promise.all([
       Bun.write(versionPath, replaceVersionText(versionText, this.#value)),
       Bun.write(packagePath, `${JSON.stringify(packageJson, null, 2)}\n`),

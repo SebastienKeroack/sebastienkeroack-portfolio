@@ -1,5 +1,1 @@
-0.4.1
-
-## Also at:
-## - package.json
-## - git describe --tags --abbrev=0 --match "v[0-9]*.*"
+v0.4.1

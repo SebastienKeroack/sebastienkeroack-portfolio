@@ -12,8 +12,8 @@ import { dirname, join } from 'node:path';
 
 const root = globalThis.root;
 const { scripts } = await Bun.file(join(root, 'package.json')).json();
-const versionText = '  1.2.3  \r\n\r\n## Also at:\r\n## - package.json\r\n';
-const normalizedVersionText = '1.2.3\n\n## Also at:\n## - package.json\n';
+const versionText = '  v1.2.3  \r\n';
+const normalizedVersionText = 'v1.2.3\n';
 
 describe('build:version', () => {
   let fixture;
@@ -98,7 +98,7 @@ Bun.write = (path, content) => path === globalThis.path.${failedPath}
     });
   }
 
-  test('updates the root version when nested versions come first', () => {
+  test('updates the root version to bare SemVer when nested versions come first', () => {
     const metadata = {
       nested: { version: 'nested', keep: [true, { version: 'deeper' }] },
       name: 'fixture',
@@ -115,7 +115,7 @@ Bun.write = (path, content) => path === globalThis.path.${failedPath}
       `${JSON.stringify({ ...metadata, version: '1.2.3' }, null, 2)}\n`,
     );
     expect(readFileSync(versionPath, 'utf8')).toBe(normalizedVersionText);
-    expect(result.stdout.toString()).toContain('Version synced to 1.2.3');
+    expect(result.stdout.toString()).toContain('Version synced to v1.2.3');
   });
 
   for (const [name, json, message] of [
