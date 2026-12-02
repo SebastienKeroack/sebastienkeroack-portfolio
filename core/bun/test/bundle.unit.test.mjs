@@ -1,10 +1,11 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { bundle } from '../src/internal/bundle.mjs';
 
+const scratch = resolve(import.meta.dir, '../../../.cache/bundle-tests');
+
 test('builds contact affordances and assets for the selected profile', async () => {
-  const scratch = join(globalThis.root, '.cache', 'bundle-tests');
   await mkdir(scratch, { recursive: true });
   const work = await mkdtemp(join(scratch, 'contact-'));
   const src = join(work, 'public_html');
@@ -59,7 +60,6 @@ test('builds contact affordances and assets for the selected profile', async () 
 });
 
 test('publishes and refreshes one hashed sprite from a shared stylesheet', async () => {
-  const scratch = join(globalThis.root, '.cache', 'bundle-tests');
   await mkdir(scratch, { recursive: true });
   const work = await mkdtemp(join(scratch, 'site-'));
   const src = join(work, 'public_html');
@@ -93,7 +93,15 @@ test('publishes and refreshes one hashed sprite from a shared stylesheet', async
       return join(site, new URL(url, `https://example.test${cssUrl}`).pathname);
     }
 
-    await bundle(src, out);
+    const reads = spyOn(Bun, 'file');
+    try {
+      await bundle(src, out);
+      expect(
+        reads.mock.calls.filter(([file]) => file === join(src, '_icons.html')),
+      ).toHaveLength(1);
+    } finally {
+      reads.mockRestore();
+    }
     const firstSprite = await spritePath();
     expect(await Bun.file(firstSprite).exists()).toBe(true);
 
@@ -120,7 +128,6 @@ test('publishes and refreshes one hashed sprite from a shared stylesheet', async
 });
 
 test('publishes image candidates from img and source srcset attributes', async () => {
-  const scratch = join(globalThis.root, '.cache', 'bundle-tests');
   await mkdir(scratch, { recursive: true });
   const work = await mkdtemp(join(scratch, 'srcset-'));
   const src = join(work, 'public_html');

@@ -8,9 +8,9 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-const root = globalThis.root;
+const root = resolve(import.meta.dir, '../../..');
 const { scripts } = await Bun.file(join(root, 'package.json')).json();
 
 describe('native producer inputs', () => {
@@ -30,9 +30,7 @@ describe('native producer inputs', () => {
 
       const dockerfile = readFileSync(join(root, 'ci/Dockerfile'), 'utf8');
       expect(dockerfile).toMatch(/^COPY .*\bbun\.lock\b.*$/m);
-      expect(dockerfile).toMatch(
-        /^\s*cd \/workspace && bun install --frozen-lockfile --ignore-scripts$/m,
-      );
+      expect(dockerfile).toMatch(/^\s*bun ci --ignore-scripts$/m);
     },
   );
 
@@ -45,7 +43,7 @@ describe('native aggregates', () => {
   let fixture;
 
   beforeEach(() => {
-    const scratch = join(root, '.cache', 'd141');
+    const scratch = join(root, '.cache', 'native-aggregates');
     mkdirSync(scratch, { recursive: true });
     fixture = mkdtempSync(join(scratch, 'aggregate-'));
     symlinkSync(join(root, 'node_modules'), join(fixture, 'node_modules'));

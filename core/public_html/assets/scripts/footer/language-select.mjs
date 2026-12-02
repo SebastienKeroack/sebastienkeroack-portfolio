@@ -12,7 +12,7 @@
  * Apache License
  */
 
-import { LANGUAGE } from '/assets/scripts/core.mjs';
+import { LANGUAGE } from '../core.mjs';
 
 // Initializes the language selection dropdown in the footer.
 // Sets the current language and updates the URL when the user selects

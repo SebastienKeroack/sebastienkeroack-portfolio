@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 
 test('records the release and source revision without rewriting the inputs', async () => {
-  const scratch = join(globalThis.root, '.cache', 'bundle-tests');
+  const project = resolve(import.meta.dir, '../../..');
+  const scratch = join(project, '.cache', 'bundle-tests');
   await mkdir(scratch, { recursive: true });
   const root = await mkdtemp(join(scratch, 'version-'));
   const versionPath = join(root, 'version.txt');
@@ -27,14 +28,8 @@ test('records the release and source revision without rewriting the inputs', asy
 
   async function build(expected, revision = '') {
     const { exitCode, stdout, stderr } = Bun.spawnSync(
-      [
-        process.execPath,
-        '--preload',
-        join(root, 'core/bun/bootstrap/init.mjs'),
-        'core/bun/src/build.mjs',
-        'static',
-      ],
-      { cwd: root, env: { ...env, PROJECT_GIT_OID: revision } },
+      [process.execPath, join(root, 'core/bun/src/build.mjs'), 'static'],
+      { cwd: scratch, env: { ...env, PROJECT_GIT_OID: revision } },
     );
     expect(exitCode, stderr.toString()).toBe(0);
     const manifest = Bun.file(
@@ -49,15 +44,11 @@ test('records the release and source revision without rewriting the inputs', asy
 
   try {
     for (const source of [
-      'core/bun/bootstrap/init.mjs',
-      'core/bun/bootstrap/path-manager.mjs',
       'core/bun/src/build.mjs',
       'core/bun/src/internal/bundle.mjs',
       'core/bun/src/internal/version.mjs',
     ]) {
-      const destination = join(root, source);
-      await mkdir(dirname(destination), { recursive: true });
-      await copyFile(join(globalThis.root, source), destination);
+      await Bun.write(join(root, source), Bun.file(join(project, source)));
     }
     const page = join(root, 'core/public_html/index.html');
     await Bun.write(page, '<h1>Version fixture</h1>');

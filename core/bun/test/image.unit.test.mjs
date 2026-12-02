@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-const root = globalThis.root;
+const root = resolve(import.meta.dir, '../../..');
 const exists = (path) => existsSync(join(root, path));
 const read = (path) => readFileSync(join(root, path), 'utf8');
 

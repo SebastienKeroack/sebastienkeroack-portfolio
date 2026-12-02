@@ -63,7 +63,7 @@ describe('contact inputs', function () {
     expect($form->$field)->toBe('0');
 
     $_POST[$field] = '';
-    expect((new Contact())->toHTML())->toContain(Lang::get("invalid_$field"));
+    expect(new Contact()->toHTML())->toContain(Lang::get("invalid_$field"));
   })->with(['subject', 'message']);
 
   it('reports no success before a valid form has been submitted', function () {
@@ -84,11 +84,11 @@ describe('contact inputs', function () {
     function () {
       $prefix = str_repeat('é', 253) . '😀';
       $_POST['subject'] = $prefix . 'é';
-      expect((new Contact())->subject)->toBe($prefix);
+      expect(new Contact()->subject)->toBe($prefix);
 
       $prefix = str_repeat('a', 254);
       $_POST['subject'] = $prefix . '😀';
-      expect((new Contact())->subject)->toBe($prefix);
+      expect(new Contact()->subject)->toBe($prefix);
     },
   );
 
@@ -97,7 +97,7 @@ describe('contact inputs', function () {
     function () {
       $prefix = str_repeat('a', 16383);
       $_POST['message'] = $prefix . 'é';
-      $message = (new Contact())->message;
+      $message = new Contact()->message;
       expect(strlen($message))->toBe(16383);
       expect($message)->toBe($prefix);
     },
@@ -119,7 +119,7 @@ describe('contact inputs', function () {
   it('localizes a missing required input', function () {
     Lang::initialize('fr');
     unset($_POST['subject']);
-    expect((new Contact())->toHTML())->toContain(Lang::get('invalid_subject'));
+    expect(new Contact()->toHTML())->toContain(Lang::get('invalid_subject'));
   });
 
   it('rejects invalid UTF-8 in user text', function () {
@@ -143,7 +143,7 @@ it(
 
     try {
       Lang::initialize('fr');
-      $mailer = (new ReflectionMethod(Contact::class, 'getMailer'))->invoke(
+      $mailer = new ReflectionMethod(Contact::class, 'getMailer')->invoke(
         new Contact(),
       );
       expect($mailer->getTranslations()['authenticate'])->toContain(

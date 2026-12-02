@@ -9,29 +9,29 @@ FROM ${COMPOSER_IMAGE} AS composer
 
 FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS site-source
 
-COPY bunfig.toml jsconfig.json version.txt /workspace/
-COPY core/bun/bootstrap/init.mjs core/bun/bootstrap/path-manager.mjs /workspace/core/bun/bootstrap/
-COPY core/bun/src/build.mjs /workspace/core/bun/src/
-COPY core/bun/src/internal/ /workspace/core/bun/src/internal/
-COPY core/public_html /workspace/core/public_html
+WORKDIR /workspace
+COPY version.txt ./
+COPY core/bun/src core/bun/src
+COPY core/public_html core/public_html
 
 ARG SOURCE_DATE_EPOCH
 ARG PROJECT_GIT_OID
 
 FROM site-source AS site-static
 
-RUN cd /workspace && bun core/bun/src/build.mjs static
+RUN bun --no-install core/bun/src/build.mjs static
 
 FROM site-source AS site
 
 ARG RECAPTCHA_SITE_KEY
-RUN cd /workspace && bun core/bun/src/build.mjs full
+RUN bun --no-install core/bun/src/build.mjs full
 
 FROM ${BUN_IMAGE} AS bun-deps
 
-COPY package.json bun.lock /workspace/
+WORKDIR /workspace
+COPY package.json bun.lock ./
 RUN --mount=type=cache,target=/root/.bun/install/cache \
-  cd /workspace && bun install --frozen-lockfile --ignore-scripts
+  bun ci --ignore-scripts
 
 FROM ${PHP_IMAGE} AS php-runtime
 
@@ -141,4 +141,6 @@ USER 65532:65532
 EXPOSE 9000
 CMD ["php-fpm", "-F", \
   "-d", "variables_order=EGPCS", \
-  "-d", "zend.assertions=-1"]
+  "-d", "zend.assertions=-1", \
+  "-d", "opcache.memory_consumption=16", \
+  "-d", "opcache.interned_strings_buffer=2"]

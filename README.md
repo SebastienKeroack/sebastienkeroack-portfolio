@@ -34,7 +34,7 @@ Sites platform deploys the dual-architecture `runtime-static` image as one non-r
 
 The static image builds the site once on the builder's architecture with Bun's native JavaScript and CSS minifiers. It skips JavaScript development dependency installation. Full builds reuse the Bun and Composer lockfile layers when only application sources change.
 
-Use `bun install --frozen-lockfile --ignore-scripts` and Java 17 or newer to run `bun run build` followed by `bun run lint:html-validator`. The checker reads the generated HTML offline. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
+Use `bun ci --ignore-scripts` and Java 17 or newer to run `bun run build` followed by `bun run lint:html-validator`. The checker reads the generated HTML offline. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
 
 ## Verify a static image archive
 

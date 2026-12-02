@@ -8,7 +8,7 @@ use SKPortfolio\Forms\Contact;
 require_once dirname(__DIR__) . '/core/php/vendor/autoload.php';
 
 $path = (string) parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-(new App(explode('/', $path, 3)[1] ?? 'en'))->setLanguage();
+new App(explode('/', $path, 3)[1] ?? 'en')->setLanguage();
 $form = new Contact();
 $form->submit();
 ?>

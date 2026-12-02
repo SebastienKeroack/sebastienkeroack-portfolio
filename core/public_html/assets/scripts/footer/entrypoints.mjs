@@ -12,5 +12,5 @@
  * Apache License
  */
 
-import '/assets/scripts/footer/language-select.mjs';
-import '/assets/scripts/footer/theme-toggle.mjs';
+import './language-select.mjs';
+import './theme-toggle.mjs';

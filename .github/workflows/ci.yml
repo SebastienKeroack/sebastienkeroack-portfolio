@@ -76,7 +76,7 @@ jobs:
 
       - name: Install Bun dependencies
         shell: bash
-        run: bun install --frozen-lockfile --ignore-scripts
+        run: bun ci --ignore-scripts
 
       - name: Install Composer dependencies
         shell: bash
@@ -89,21 +89,9 @@ jobs:
             --no-progress \
             --prefer-dist
 
-      - name: Lint with ESLint
+      - name: Lint
         shell: bash
-        run: bun run lint:eslint
-
-      - name: Lint with Prettier
-        shell: bash
-        run: bun run lint:prettier
-
-      - name: Lint with PHPCS
-        shell: bash
-        run: bun run lint:phpcs
-
-      - name: Lint with Stylelint
-        shell: bash
-        run: bun run lint:stylelint
+        run: bun run lint:all
 
       - name: Test
         shell: bash

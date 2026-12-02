@@ -12,8 +12,8 @@
  * Apache License
  */
 
-import { appTheme } from '/assets/scripts/theme.mjs';
-import { IS_FRENCH } from '/assets/scripts/core.mjs';
+import { appTheme } from '../theme.mjs';
+import { IS_FRENCH } from '../core.mjs';
 
 // Initializes the theme toggle button in the footer.
 // Sets up event listeners for toggling the theme and updating the tooltip.

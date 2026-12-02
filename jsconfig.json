@@ -1,7 +1,5 @@
 {
   "compilerOptions": {
-    "baseUrl": ".",
-    "paths": { "/assets/scripts/*": ["core/public_html/assets/scripts/*"] },
     "types": ["bun-types"],
     "module": "esnext",
     "target": "esnext",

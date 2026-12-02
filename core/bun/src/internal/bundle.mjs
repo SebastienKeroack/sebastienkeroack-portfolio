@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import {
   basename,
-  dirname,
   extname,
   join,
+  posix,
   relative,
   resolve,
   sep,
@@ -12,15 +12,15 @@ import { buildVersion } from './version.mjs';
 
 const siteOrigin = 'https://sebastienkeroack.com';
 const profilePages = new Map([
-  ['static', new Bun.Glob('**/*.{html,shtml}')],
-  ['full', new Bun.Glob('**/*.{html,shtml,php}')],
+  ['static', new Bun.Glob('**/[^_]*.{html,shtml}')],
+  ['full', new Bun.Glob('**/[^_]*.{html,shtml,php}')],
 ]);
 const testRecaptchaSiteKey = '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI';
 const publicFiles = new Bun.Glob('**/{.htaccess,favicon*.{ico,jpeg,png,svg}}');
-const bundles = new Map([
-  ['.css', '.css'],
-  ['.js', '.js'],
-  ['.mjs', '.js'],
+const bundleEntries = new Map([
+  ['.css', ['loader', 'css']],
+  ['.js', ['kind', 'entry-point']],
+  ['.mjs', ['kind', 'entry-point']],
 ]);
 const inlineScript = new Bun.Transpiler({
   loader: 'js',
@@ -107,10 +107,14 @@ async function renderPage(src, pathname, asset, options, chain = []) {
           throw new Error(
             `Recursive SSI include: ${[...chain, pathname, next].join(' → ')}`,
           );
-        const fragment = await renderPage(src, next, asset, options, [
-          ...chain,
-          pathname,
-        ]);
+        let fragment = options.fragments.get(next);
+        if (!fragment) {
+          fragment = await renderPage(src, next, asset, options, [
+            ...chain,
+            pathname,
+          ]);
+          options.fragments.set(next, fragment);
+        }
         for (const reference of fragment.references) references.add(reference);
         comment.replace(fragment.html, { html: true });
       },
@@ -177,12 +181,16 @@ async function replaceSite(candidate, destination, previous) {
 export async function bundle(
   src,
   out,
-  { profile = 'full', recaptchaSiteKey = testRecaptchaSiteKey } = {},
+  {
+    profile = 'full',
+    recaptchaSiteKey = testRecaptchaSiteKey,
+    versionPath = resolve(import.meta.dir, '../../../../version.txt'),
+  } = {},
 ) {
   const pages = profilePages.get(profile);
   if (!pages) throw new Error(`Unknown site profile: ${profile}`);
-  const options = { profile, recaptchaSiteKey };
-  const version = await buildVersion(globalThis.path.versionPath);
+  const options = { profile, recaptchaSiteKey, fragments: new Map() };
+  const version = await buildVersion(versionPath);
   const name = basename(src);
   await mkdir(out, { recursive: true });
   const work = await mkdtemp(join(out, '.site-'));
@@ -191,8 +199,7 @@ export async function bundle(
   const published = new Map();
 
   function asset(pathname) {
-    if (!published.has(pathname)) published.set(pathname, buildAsset(pathname));
-    return published.get(pathname);
+    return published.getOrInsertComputed(pathname, buildAsset);
   }
 
   const externalImages = {
@@ -220,8 +227,8 @@ export async function bundle(
   async function buildAsset(pathname) {
     const file = join(src, pathname);
     const extension = extname(file);
-    const bundledExtension = bundles.get(extension);
-    if (bundledExtension) {
+    const output = bundleEntries.get(extension);
+    if (output) {
       const { outputs } = await Bun.build({
         entrypoints: [file],
         root: src,
@@ -232,9 +239,8 @@ export async function bundle(
         publicPath: '/',
         plugins: [externalImages],
       });
-      const entry = outputs.find(({ path }) =>
-        path.endsWith('.min' + bundledExtension),
-      );
+      const [attribute, value] = output;
+      const entry = outputs.find((artifact) => artifact[attribute] === value);
       return sitePath(candidate, entry.path);
     }
 
@@ -251,7 +257,7 @@ export async function bundle(
     const hash = new Bun.CryptoHasher('sha256');
     for await (const chunk of input.stream()) hash.update(chunk);
     const built =
-      dirname(pathname).replace(/\\/g, '/') +
+      posix.dirname(pathname) +
       '/' +
       hash.digest('hex').slice(0, 8) +
       extension;
@@ -265,7 +271,6 @@ export async function bundle(
     ).sort())
       await asset('/' + file.split(sep).join('/'));
     for (const file of Array.from(pages.scanSync({ cwd: src })).sort()) {
-      if (basename(file).startsWith('_')) continue;
       const pathname = '/' + file.split(sep).join('/');
       const page = await renderPage(src, pathname, asset, options);
       const output = pathname.replace(/\.shtml$/, '.html');

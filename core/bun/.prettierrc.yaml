@@ -19,5 +19,4 @@ trailingComma: all
 useTabs: false
 # PHP specific settings
 plugins: ['@prettier/plugin-php']
-phpVersion: '8.2'
 braceStyle: '1tbs'
