@@ -7,6 +7,7 @@ return [
   'invalid_email' =>
     'S`il vous plaît, veuillez entrer une adresse email valide.',
   'invalid_message' => 'S`il vous plaît, veuillez entrer un message valide.',
+  'message_too_long' => 'Votre message est trop long. Veuillez le raccourcir.',
   'invalid_name' => 'S`il vous plaît, veuillez entrer un nom valide.',
   'invalid_subject' => 'S`il vous plaît, veuillez saisir un sujet valide.',
   'invalid_tel' =>

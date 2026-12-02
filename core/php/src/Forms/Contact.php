@@ -29,7 +29,7 @@ final class Contact {
       'name' => [
         null,
         static fn(string $x): bool => preg_match(
-          '/^[a-zàâçéèêëîïôûùüÿñæœ .-]+$/iu',
+          '/\A(?=.*\p{L})[\p{L}\p{M} .\'’-]+\z/u',
           $x,
         ) === 1,
       ],
@@ -59,12 +59,15 @@ final class Contact {
         $default,
       );
     }
-    $this->add('message', 'invalid_message', static function (
-      string $value,
-    ): ?string {
-      $message = mb_strcut(strip_tags($value), 0, 16384, 'UTF-8');
-      return $message === '' ? null : $message;
-    });
+    $this->add(
+      'message',
+      'invalid_message',
+      static function (string $value): ?string {
+        $message = strip_tags($value);
+        return $message === '' ? null : $message;
+      },
+      maxBytes: 16 * 1024,
+    );
   }
 
   /** @param callable(string): ?string $parse */
@@ -73,6 +76,7 @@ final class Contact {
     string $error,
     callable $parse,
     ?string $default = null,
+    int $maxBytes = PHP_INT_MAX,
   ): void {
     $value = array_key_exists($key, $_POST) ? $_POST[$key] : $default;
     if (
@@ -81,10 +85,11 @@ final class Contact {
       ($value = $parse($value)) === null
     ) {
       $this->errors[] = Lang::get($error);
-      return;
+    } elseif (strlen($value) > $maxBytes) {
+      $this->errors[] = Lang::get("{$key}_too_long");
+    } else {
+      $this->inputs[$key] = $value;
     }
-
-    $this->inputs[$key] = $value;
   }
 
   public function __get(string $key): string {

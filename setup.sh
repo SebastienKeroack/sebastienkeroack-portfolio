@@ -47,14 +47,15 @@ if [ "$ACTION" = "docker" ] || [ "$ACTION" = "kubernetes" ]; then
   if [ ! -f .env ]; then
     cp .env.example .env
   fi
-  source .envrc
 fi
 
 case "$ACTION" in
   docker)
-    docker compose -f ci/docker-compose.yaml up --build
+    IFS= read -r PROJECT_VERSION < version.txt
+    PROJECT_VERSION="$PROJECT_VERSION" docker compose --env-file .env -f ci/docker-compose.yaml up --build
     ;;
   kubernetes)
+    source .envrc
     mkdir -p build/manifests
     for service in backend frontend; do
       envsubst < "ci/kubernetes/$service.yaml" > "build/manifests/$service.yaml"

@@ -11,13 +11,21 @@ status.textContent = form.dataset.errorLabel;
 status.hidden = true;
 result.before(status);
 
+function draftStorage(method, ...args) {
+  try {
+    return localStorage[method](...args);
+  } catch {
+    // Drafts are optional when storage is blocked or full.
+  }
+}
+
 const drafts = ['subject', 'message'].map((name) => {
   // Preserve the keys used by releases that already saved drafts.
   const key = `undefined-store-${name}`;
   const field = form.elements.namedItem(name);
-  field.value = localStorage.getItem(key) ?? field.value;
+  field.value = draftStorage('getItem', key) ?? field.value;
   field.addEventListener('change', () =>
-    localStorage.setItem(key, field.value),
+    draftStorage('setItem', key, field.value),
   );
   return key;
 });
@@ -77,7 +85,7 @@ result.addEventListener('load', () => {
   if (submitted) {
     button.style.width = getComputedStyle(button).width;
     button.textContent = form.dataset.submittedLabel;
-    for (const key of drafts) localStorage.removeItem(key);
+    for (const key of drafts) draftStorage('removeItem', key);
     updateButton();
   } else {
     verify(false);

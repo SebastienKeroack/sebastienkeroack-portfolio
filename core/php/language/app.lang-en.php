@@ -5,6 +5,7 @@ return [
   'invalid_captcha' => 'Please fill out the captcha form correctly.',
   'invalid_email' => 'Please enter a valid email.',
   'invalid_message' => 'Please enter a valid message.',
+  'message_too_long' => 'Your message is too long. Please shorten it.',
   'invalid_name' => 'Please enter a valid name.',
   'invalid_subject' => 'Please enter a valid subject.',
   'invalid_tel' => 'Please enter a valid phone number.',

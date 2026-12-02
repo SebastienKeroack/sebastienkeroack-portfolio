@@ -79,6 +79,20 @@ describe('contact inputs', function () {
     expect($form->name)->toBe($_POST['name']);
   });
 
+  it('preserves international names', function (string $name) {
+    $_POST['name'] = $name;
+    $form = new Contact();
+    expect($form->anyError())->toBeFalse();
+    expect($form->name)->toBe($name);
+  })->with(["O'Connor", 'D’Angelo', 'Nguyễn', '李明', "Jose\u{0301}"]);
+
+  it('requires a letter in the name', function (string $name) {
+    $_POST['name'] = $name;
+    $form = new Contact();
+    expect($form->anyError())->toBeTrue();
+    expect($form->toHTML())->toContain(Lang::get('invalid_name'));
+  })->with(['---', '   ']);
+
   it(
     'enforces the browser subject limit without splitting a character',
     function () {
@@ -93,15 +107,28 @@ describe('contact inputs', function () {
   );
 
   it(
-    'enforces the message byte budget without splitting a character',
-    function () {
-      $prefix = str_repeat('a', 16383);
-      $_POST['message'] = $prefix . 'é';
-      $message = new Contact()->message;
-      expect(strlen($message))->toBe(16383);
-      expect($message)->toBe($prefix);
+    'rejects an oversized message with localized feedback instead of truncating it',
+    function (
+      string $locale,
+      string $boundary,
+      string $extra,
+      string $feedback,
+    ) {
+      Lang::initialize($locale);
+      $_POST['message'] = $boundary;
+      $form = new Contact();
+      expect($form->anyError())->toBeFalse();
+      expect($form->message)->toBe($boundary);
+
+      $_POST['message'] = $boundary . $extra;
+      $form = new Contact();
+      expect($form->anyError())->toBeTrue();
+      expect($form->toHTML())->toContain($feedback);
     },
-  );
+  )->with([
+    ['en', str_repeat('a', 16383), 'é', 'Your message is too long.'],
+    ['fr', str_repeat('é', 8192), 'é', 'Votre message est trop long.'],
+  ]);
 
   it('localizes malformed inputs', function (string $field, string $error) {
     Lang::initialize('fr');

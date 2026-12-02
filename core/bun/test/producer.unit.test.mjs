@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -8,7 +9,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dir, '../../..');
 const { scripts } = await Bun.file(join(root, 'package.json')).json();
@@ -31,6 +32,45 @@ describe('native producer inputs', () => {
       const dockerfile = readFileSync(join(root, 'ci/Dockerfile'), 'utf8');
       expect(dockerfile).toMatch(/^COPY .*\bbun\.lock\b.*$/m);
       expect(dockerfile).toMatch(/^\s*bun ci --ignore-scripts$/m);
+    },
+  );
+
+  test.skipIf(!existsSync(join(root, '.git')))(
+    'preserves caller overrides when launching Compose',
+    () => {
+      const scratch = join(root, '.cache', 'compose-launcher');
+      mkdirSync(scratch, { recursive: true });
+      const fixture = mkdtempSync(join(scratch, 'project-'));
+      try {
+        for (const file of ['setup.sh', '.envrc'])
+          copyFileSync(join(root, file), join(fixture, file));
+        writeFileSync(join(fixture, 'version.txt'), 'v0.0.9\n');
+        writeFileSync(
+          join(fixture, '.env'),
+          'RECAPTCHA_SITE_KEY=file-fixture\nBUILD_RUN_LINT=true\nBUILD_RUN_TESTS=true\n',
+        );
+        writeFileSync(
+          join(fixture, 'docker'),
+          '#!/bin/bash\nprintf "%s\\n" "$RECAPTCHA_SITE_KEY/$BUILD_RUN_LINT/$BUILD_RUN_TESTS/$PROJECT_VERSION"\n',
+          { mode: 0o755 },
+        );
+        const result = Bun.spawnSync(['bash', 'setup.sh', 'docker'], {
+          cwd: fixture,
+          env: {
+            PATH: `${fixture}${delimiter}${process.env.PATH}`,
+            RECAPTCHA_SITE_KEY: 'caller-fixture',
+            BUILD_RUN_LINT: 'false',
+            BUILD_RUN_TESTS: 'false',
+            PROJECT_VERSION: 'v9.9.9',
+          },
+        });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString()).toContain(
+          'caller-fixture/false/false/v0.0.9\n',
+        );
+      } finally {
+        rmSync(fixture, { recursive: true, force: true });
+      }
     },
   );
 

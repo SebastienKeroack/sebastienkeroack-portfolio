@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import {
   basename,
+  dirname,
   extname,
   join,
   posix,
@@ -155,26 +156,44 @@ async function renderPage(src, pathname, asset, options, chain = []) {
   return { html, references: [...references] };
 }
 
-async function replaceSite(candidate, destination, previous) {
+async function publishSite(candidate, destination, stagedManifest, manifest) {
+  const publication = join(
+    dirname(destination),
+    `.publish-${basename(destination)}`,
+  );
+  const previous = join(publication, 'previous');
+  await mkdir(publication);
+  let retainBackup = false;
   try {
-    await rename(destination, previous);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  try {
-    await rename(candidate, destination);
-  } catch (error) {
+    let hadPrevious = true;
     try {
-      await rename(previous, destination);
-    } catch (restoreError) {
-      if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(restoreError.code))
+      await rename(destination, previous);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      hadPrevious = false;
+    }
+
+    let installed = false;
+    try {
+      await rename(candidate, destination);
+      installed = true;
+      await rename(stagedManifest, manifest);
+    } catch (error) {
+      try {
+        if (installed) await rename(destination, candidate);
+        if (hadPrevious) await rename(previous, destination);
+      } catch (restoreError) {
+        retainBackup = true;
         throw new AggregateError(
           [error, restoreError],
-          'Could not restore the previous site',
+          `Could not restore the previous site. Inspect ${publication}`,
           { cause: restoreError },
         );
+      }
+      throw error;
     }
-    throw error;
+  } finally {
+    if (!retainBackup) await rm(publication, { recursive: true, force: true });
   }
 }
 
@@ -194,9 +213,10 @@ export async function bundle(
   const name = basename(src);
   await mkdir(out, { recursive: true });
   const work = await mkdtemp(join(out, '.site-'));
-  const candidate = join(work, name);
+  const candidate = join(work, 'site');
   const manifest = { version, pages: {}, assets: {} };
   const published = new Map();
+  const pageOutputs = new Set();
 
   function asset(pathname) {
     return published.getOrInsertComputed(pathname, buildAsset);
@@ -254,14 +274,16 @@ export async function bundle(
       return pathname;
     }
 
+    const directory = posix.dirname(pathname);
+    const staged = join(candidate, directory, `.asset-${crypto.randomUUID()}`);
+    await Bun.write(staged, input);
     const hash = new Bun.CryptoHasher('sha256');
-    for await (const chunk of input.stream()) hash.update(chunk);
-    const built =
-      posix.dirname(pathname) +
-      '/' +
-      hash.digest('hex').slice(0, 8) +
-      extension;
-    await Bun.write(join(candidate, built), input);
+    for await (const chunk of Bun.file(staged).stream()) hash.update(chunk);
+    const built = posix.join(
+      directory,
+      hash.digest('hex').slice(0, 8) + extension,
+    );
+    await rename(staged, join(candidate, built));
     return built;
   }
 
@@ -272,19 +294,22 @@ export async function bundle(
       await asset('/' + file.split(sep).join('/'));
     for (const file of Array.from(pages.scanSync({ cwd: src })).sort()) {
       const pathname = '/' + file.split(sep).join('/');
-      const page = await renderPage(src, pathname, asset, options);
       const output = pathname.replace(/\.shtml$/, '.html');
+      if (pageOutputs.has(output))
+        throw new Error(`Multiple pages publish ${output}`);
+      pageOutputs.add(output);
+      const page = await renderPage(src, pathname, asset, options);
       await Bun.write(join(candidate, output), page.html);
       manifest.pages[pathname] = { output, assets: page.references };
     }
     for (const pathname of Array.from(published.keys()).sort())
       manifest.assets[pathname] = await published.get(pathname);
 
-    await replaceSite(candidate, join(out, name), join(work, 'previous'));
-    await Bun.write(
-      join(out, 'bun', name + '.manifest.json'),
-      JSON.stringify(manifest, null, 2) + '\n',
-    );
+    const metadata = join(out, 'bun', name + '.manifest.json');
+    const stagedManifest = join(work, 'manifest.json');
+    await mkdir(dirname(metadata), { recursive: true });
+    await Bun.write(stagedManifest, JSON.stringify(manifest, null, 2) + '\n');
+    await publishSite(candidate, join(out, name), stagedManifest, metadata);
   } finally {
     await rm(work, { force: true, recursive: true });
   }

@@ -1,9 +1,135 @@
 import { expect, spyOn, test } from 'bun:test';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { bundle } from '../src/internal/bundle.mjs';
 
 const scratch = resolve(import.meta.dir, '../../../.cache/bundle-tests');
+
+test.each(['directory', 'manifest', 'publisher'])(
+  'preserves the served site when publication is blocked at the %s',
+  async (blocked) => {
+    await mkdir(scratch, { recursive: true });
+    const work = await mkdtemp(join(scratch, 'publish-'));
+    const src = join(work, 'public_html');
+    const out = join(work, 'build');
+    const source = join(src, 'index.html');
+    const page = join(out, 'public_html', 'index.html');
+    const metadata = join(out, 'bun', 'public_html.manifest.json');
+    try {
+      await Bun.write(source, '<h1>Previous build</h1>');
+      await bundle(src, out);
+      const previous = await Bun.file(metadata).text();
+      if (blocked === 'directory') {
+        await rename(join(out, 'bun'), join(work, 'previous-metadata'));
+        await Bun.write(join(out, 'bun'), 'Existing file');
+      } else if (blocked === 'manifest') {
+        await rename(metadata, join(work, 'previous-manifest'));
+        await Bun.write(join(metadata, 'owned'), 'Existing directory contents');
+      } else {
+        await Bun.write(
+          join(out, '.publish-public_html', 'owned'),
+          'Other build',
+        );
+      }
+
+      await Bun.write(source, '<h1>Unpublished build</h1>');
+      await expect(bundle(src, out)).rejects.toThrow();
+      expect(await Bun.file(page).text()).toBe('<h1>Previous build</h1>');
+      if (blocked === 'directory') {
+        expect(await Bun.file(join(out, 'bun')).text()).toBe('Existing file');
+      } else if (blocked === 'manifest') {
+        expect(await Bun.file(join(metadata, 'owned')).text()).toBe(
+          'Existing directory contents',
+        );
+      } else {
+        expect(await Bun.file(metadata).text()).toBe(previous);
+        expect(
+          await Bun.file(join(out, '.publish-public_html', 'owned')).text(),
+        ).toBe('Other build');
+      }
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  },
+);
+
+test('leaves no served site when the first manifest cannot be published', async () => {
+  await mkdir(scratch, { recursive: true });
+  const work = await mkdtemp(join(scratch, 'publish-'));
+  const src = join(work, 'public_html');
+  const out = join(work, 'build');
+  try {
+    await Bun.write(join(src, 'index.html'), '<h1>First build</h1>');
+    await mkdir(join(out, 'bun', 'public_html.manifest.json'), {
+      recursive: true,
+    });
+    await expect(bundle(src, out)).rejects.toThrow();
+    expect(
+      await Bun.file(join(out, 'public_html', 'index.html')).exists(),
+    ).toBe(false);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
+test('refuses two source pages with the same published path', async () => {
+  await mkdir(scratch, { recursive: true });
+  const work = await mkdtemp(join(scratch, 'publish-'));
+  const src = join(work, 'public_html');
+  const out = join(work, 'build');
+  try {
+    await Bun.write(join(src, 'index.html'), '<h1>Previous build</h1>');
+    await bundle(src, out);
+    await Bun.write(join(src, 'index.shtml'), '<h1>Conflicting page</h1>');
+
+    await expect(bundle(src, out)).rejects.toThrow(
+      'Multiple pages publish /index.html',
+    );
+    expect(await Bun.file(join(out, 'public_html', 'index.html')).text()).toBe(
+      '<h1>Previous build</h1>',
+    );
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
+test('fingerprints the bytes actually published when an asset changes during the build', async () => {
+  await mkdir(scratch, { recursive: true });
+  const work = await mkdtemp(join(scratch, 'assets-'));
+  const src = join(work, 'public_html');
+  const out = join(work, 'build');
+  const image = join(src, 'images', 'cover.webp');
+  const write = Bun.write.bind(Bun);
+  try {
+    await write(image, 'Original asset');
+    await write(join(src, 'index.html'), '<img src="/images/cover.webp">');
+    const copies = spyOn(Bun, 'write').mockImplementation(
+      async (path, data, options) => {
+        if (data?.name === image) await write(image, 'Changed asset');
+        return write(path, data, options);
+      },
+    );
+    try {
+      await bundle(src, out);
+    } finally {
+      copies.mockRestore();
+    }
+
+    const manifest = await Bun.file(
+      join(out, 'bun', 'public_html.manifest.json'),
+    ).json();
+    const url = manifest.assets['/images/cover.webp'];
+    const published = await Bun.file(join(out, 'public_html', url)).text();
+    const digest = Bun.CryptoHasher.hash('sha256', published, 'hex').slice(
+      0,
+      8,
+    );
+    expect(published).toBe('Changed asset');
+    expect(url).toBe(`/images/${digest}.webp`);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});
 
 test('builds contact affordances and assets for the selected profile', async () => {
   await mkdir(scratch, { recursive: true });
