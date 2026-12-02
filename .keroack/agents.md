@@ -4,7 +4,7 @@ Run `bash setup.sh refresh` to regenerate `AGENTS.md` from `.keroack/agents.md` 
 
 ## Repository map
 
-- `ci/` holds container recipes, Envoy/Lighttpd/PHP/Kubernetes configs, and static-image verification scripts and tests.
+- `ci/` holds container recipes, Envoy/Lighttpd/PHP configs, and static-image verification scripts and tests.
 - `core/` holds the Bun build/test toolchain (`core/bun/`), PHP backend (`core/php/`), and multilingual site sources (`core/public_html/`).
 - `docs/` holds local development documentation.
 - `third_party/keroack/infra/` pins the shared Infra policy and validation engine.

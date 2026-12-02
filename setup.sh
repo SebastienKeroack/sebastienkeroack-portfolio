@@ -1,5 +1,5 @@
 #!/bin/bash
-# Native gap: Bun and Docker lack a single entrypoint for portfolio image builds and Infra refresh checks.
+# Native gap: Compose does not seed a missing .env file or read the release from version.txt.
 # @author
 # Sébastien Kéroack <code@sebastienkeroack.com>
 # @copyright
@@ -15,6 +15,7 @@ PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 INFRA_PACKAGES="$PROJECT_ROOT/third_party/keroack/infra/provision/packages.sh"
 
 ACTION="${1:-help}"
+USAGE="Usage: $0 {refresh [--check]|docker}"
 if [ "$ACTION" = "refresh" ]; then
   if [ ! -f "$INFRA_PACKAGES" ]; then
     echo "error: third_party/keroack/infra is not initialized; run: git submodule update --init --recursive" >&2
@@ -42,36 +43,20 @@ if [ "$ACTION" = "refresh" ]; then
   exit 0
 fi
 
-if [ "$ACTION" = "docker" ] || [ "$ACTION" = "kubernetes" ]; then
-  cd "$PROJECT_ROOT"
-  if [ ! -f .env ]; then
-    cp .env.example .env
-  fi
-fi
-
 case "$ACTION" in
   docker)
+    cd "$PROJECT_ROOT"
+    if [ ! -f .env ]; then
+      cp .env.example .env
+    fi
     IFS= read -r PROJECT_VERSION < version.txt
     PROJECT_VERSION="$PROJECT_VERSION" docker compose --env-file .env -f ci/docker-compose.yaml up --build
     ;;
-  kubernetes)
-    source .envrc
-    mkdir -p build/manifests
-    for service in backend frontend; do
-      envsubst < "ci/kubernetes/$service.yaml" > "build/manifests/$service.yaml"
-    done
-
-    nerdctl -n=k8s.io build --platform "$ARCH" \
-      --target runtime-php -t "sebastienkeroack-portfolio-backend:$PROJECT_VERSION" \
-      -f ci/Dockerfile .
-    nerdctl -n=k8s.io build --platform "$ARCH" \
-      --build-arg "RUN_LINT=${BUILD_RUN_LINT:-true}" \
-      --build-arg "RUN_TESTS=${BUILD_RUN_TESTS:-true}" \
-      --build-arg "RECAPTCHA_SITE_KEY=${RECAPTCHA_SITE_KEY:-}" \
-      --target runtime-envoy -t "sebastienkeroack-portfolio-frontend:$PROJECT_VERSION" \
-      -f ci/Dockerfile .
+  help|-h|--help)
+    echo "$USAGE"
     ;;
   *)
-    echo "Usage: $0 {refresh [--check]|docker|kubernetes}"
+    echo "$USAGE" >&2
+    exit 2
     ;;
 esac

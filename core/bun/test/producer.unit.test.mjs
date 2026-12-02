@@ -36,6 +36,30 @@ describe('native producer inputs', () => {
   );
 
   test.skipIf(!existsSync(join(root, '.git')))(
+    'rejects the retired Kubernetes launcher before creating local files',
+    () => {
+      const scratch = join(root, '.cache', 'compose-launcher');
+      mkdirSync(scratch, { recursive: true });
+      const fixture = mkdtempSync(join(scratch, 'project-'));
+      try {
+        copyFileSync(join(root, 'setup.sh'), join(fixture, 'setup.sh'));
+        writeFileSync(join(fixture, '.env.example'), 'BUILD_RUN_TESTS=true\n');
+        const result = Bun.spawnSync(['bash', 'setup.sh', 'kubernetes'], {
+          cwd: fixture,
+          env: { PATH: process.env.PATH },
+        });
+        expect(existsSync(join(fixture, '.env'))).toBe(false);
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr.toString()).toBe(
+          'Usage: setup.sh {refresh [--check]|docker}\n',
+        );
+      } finally {
+        rmSync(fixture, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test.skipIf(!existsSync(join(root, '.git')))(
     'preserves caller overrides when launching Compose',
     () => {
       const scratch = join(root, '.cache', 'compose-launcher');
