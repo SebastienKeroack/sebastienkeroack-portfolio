@@ -13,7 +13,7 @@ It is accessible at [sebastienkeroack.com](https://sebastienkeroack.com).
 - [Run locally](#run-locally)
   - [Windows](https://github.com/SebastienKeroack/sebastienkeroack-portfolio/blob/main/docs/windows/LOCAL-DEVELOPMENT.md 'Installation on Windows for local development')
 - [Features](#Features)
-- [Verify a static image archive](#verify-a-static-image-archive)
+- [Build and verify a static image archive](#build-and-verify-a-static-image-archive)
 - [License](#License)
 
 ## Features
@@ -38,7 +38,25 @@ Use `bun ci --ignore-scripts` and Java 17 or newer to run `bun run build` follow
 
 With [uv](https://docs.astral.sh/uv/) installed, run `git submodule update --init --recursive` and `bash setup.sh hooks` to install the pinned Infra Git hooks.
 
-## Verify a static image archive
+## Build and verify a static image archive
+
+The pinned Infra producer builds from the committed paths in `.keroack/images.json`.
+For a local export, set `BUILDKIT_HOST` to a ready BuildKit endpoint and
+`BUILDX_BINARY` to the absolute path of the pinned standalone Buildx binary.
+[Infra toolchain pins](third_party/keroack/infra/tools/internal/images/toolchain.json)
+
+```sh
+mkdir -p .cache
+image_dir=$(mktemp -d "$PWD/.cache/static-image.XXXXXX")
+bash third_party/keroack/infra/tools/cmd/images/build.sh build \
+  --repository-root "$PWD" --git-ref refs/heads/main \
+  --container-client remote --buildkit-host "$BUILDKIT_HOST" \
+  --buildx-binary "$BUILDX_BINARY" --export-directory "$image_dir" \
+  --output "$image_dir/images-receipt.json"
+```
+
+Pass `--verify-reproducibility` to require a second build without cache and a
+matching index digest.
 
 The static Bake target exports one OCI image index for `linux/amd64` and
 `linux/arm64`. Routine runs perform one build (using explicit registry layer
@@ -49,7 +67,7 @@ blobs), write `images-receipt.json`, and upload both `static.oci.tar` and
 `verify_reproducibility=true` runs an additional uncached rebuild and requires
 matching index digests. The build uses the timestamp and revision of the latest
 commit that changed a declared image input. The receipt identifies the checked-out commit.
-To replay the producer step locally with synthetic
+To replay the hosted workflow step locally with synthetic
 archives and no real build, run `python3 -B -m unittest -v ci.test_build_image`
 with yq and the workflow's shell tools on `PATH`.
 
