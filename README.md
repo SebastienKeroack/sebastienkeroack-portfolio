@@ -40,9 +40,14 @@ With [uv](https://docs.astral.sh/uv/) installed, run `git submodule update --ini
 
 ## Build and verify a static image archive
 
-The pinned Infra producer builds from the committed paths in `.keroack/images.json`.
-For a local export, set `BUILDKIT_HOST` to a ready BuildKit endpoint and
-`BUILDX_BINARY` to the absolute path of the pinned standalone Buildx binary.
+The [Build image workflow](.github/workflows/build-image.yaml) uses native
+Buildx/Bake and targets the managed Sites runner set in `KEROACK_RUNNERS`.
+Portfolio owns the recipe and `.keroack/images.json`. The estate publisher
+takes the archive and receipt from the same successful run attempt.
+
+For a local export with the pinned Infra CLI, set `BUILDKIT_HOST` to a ready
+BuildKit endpoint and `BUILDX_BINARY` to the pinned standalone Buildx binary's
+absolute path.
 [Infra toolchain pins](third_party/keroack/infra/tools/internal/images/toolchain.json)
 
 ```sh
@@ -58,15 +63,13 @@ bash third_party/keroack/infra/tools/cmd/images/build.sh build \
 Pass `--verify-reproducibility` to require a second build without cache and a
 matching index digest.
 
-The static Bake target exports one OCI image index for `linux/amd64` and
-`linux/arm64`. Routine runs perform one build (using explicit registry layer
-cache when configured), verify the full OCI archive closure (`oci-layout`,
-`index.json`, parent index, both child manifests, configs, and all layer
-blobs), write `images-receipt.json`, and upload both `static.oci.tar` and
-`images-receipt.json`. Dispatching the workflow with
-`verify_reproducibility=true` runs an additional uncached rebuild and requires
-matching index digests. The build uses the timestamp and revision of the latest
-commit that changed a declared image input. The receipt identifies the checked-out commit.
+Routine hosted runs use the Harbor layer cache for one build and validate the
+OCI archive for `linux/amd64` and `linux/arm64` before uploading `static.oci.tar`
+and `images-receipt.json`. Dispatch with `verify_reproducibility=true` to compare
+the index digest against an uncached rebuild. The build uses the timestamp and
+revision of the latest change to a declared image input. The receipt identifies
+the checked-out commit.
+
 To replay the hosted workflow step locally with synthetic
 archives and no real build, run `python3 -B -m unittest -v ci.test_build_image`
 with yq and the workflow's shell tools on `PATH`.
