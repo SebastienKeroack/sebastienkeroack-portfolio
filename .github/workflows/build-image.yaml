@@ -41,7 +41,7 @@ jobs:
           fetch-depth: 0
       - name: Build the declared images
         id: images
-        uses: keroack/infra/.github/actions/images@1ed74af83d058e0c9aaa43a376d4ffaafa99c829
+        uses: keroack/infra/.github/actions/images@7b1eea458bc8fa5769857f337731550fbeb4d0e3
         with:
           verify-reproducibility: ${{ inputs.verify_reproducibility == true }}
       - name: Upload the image archive

@@ -42,7 +42,7 @@ jobs:
           filter: blob:none
       - name: Run Bake checks
         id: bake
-        uses: keroack/infra/.github/actions/bake@1ed74af83d058e0c9aaa43a376d4ffaafa99c829
+        uses: keroack/infra/.github/actions/bake@7b1eea458bc8fa5769857f337731550fbeb4d0e3
         with:
           targets: ${{ inputs.targets }}
 
@@ -62,7 +62,7 @@ jobs:
           filter: blob:none
       - name: Run Bake checks
         id: bake
-        uses: keroack/infra/.github/actions/bake@1ed74af83d058e0c9aaa43a376d4ffaafa99c829
+        uses: keroack/infra/.github/actions/bake@7b1eea458bc8fa5769857f337731550fbeb4d0e3
         with:
           targets: ${{ inputs.targets }}
 
