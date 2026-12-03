@@ -1,14 +1,11 @@
 # Local Development on Windows
 
-Use Git Bash for every command in this guide. With Docker Desktop running, use
-`bash setup.sh docker` to start the full site at [localhost:8080](http://localhost:8080).
-The steps below install the tools for running checks directly on Windows.
+Use Git Bash for every command in this guide. With Docker Desktop running, copy `.env.example` to `.env` if absent and run `docker compose --env-file .env -f ci/docker-compose.yaml up --build` to start the full site at [localhost:8080](http://localhost:8080). The steps below install the tools for running checks directly on Windows.
 
 ## 1. Create the local environment file
 
 ```bash
-[ ! -f '.env' ] && cp .env.example .env
-source .envrc
+[ -f '.env' ] || cp .env.example .env
 ```
 
 ## 2. Update Scoop
@@ -63,12 +60,11 @@ If you want to refresh PHP dependencies instead:
 composer update --working-dir "core/php" --no-ansi --prefer-dist
 ```
 
-## 6. Install Git hooks
+## 6. Initialize Infra and install Git hooks
 
 ```bash
-scoop install uv
 git submodule update --init --recursive
-bash setup.sh hooks
+bash setup.sh development
 ```
 
 ## 7. Validate the setup

@@ -10,11 +10,11 @@ It is accessible at [sebastienkeroack.com](https://sebastienkeroack.com).
 
 ## Table of Contents
 
+- [Features](#features)
 - [Run locally](#run-locally)
-  - [Windows](https://github.com/SebastienKeroack/sebastienkeroack-portfolio/blob/main/docs/windows/LOCAL-DEVELOPMENT.md 'Installation on Windows for local development')
-- [Features](#Features)
-- [Build and verify a static image archive](#build-and-verify-a-static-image-archive)
-- [License](#License)
+  - [Windows](docs/windows/LOCAL-DEVELOPMENT.md)
+- [CI and image builds](#ci-and-image-builds)
+- [License](#license)
 
 ## Features
 
@@ -27,28 +27,45 @@ It is accessible at [sebastienkeroack.com](https://sebastienkeroack.com).
 
 ## Run locally
 
-Run `bash setup.sh docker` and open [localhost:8080](http://localhost:8080).
+Copy `.env.example` to `.env` if absent, then start the full stack with Docker Compose and open [localhost:8080](http://localhost:8080):
+
+```sh
+[ -f .env ] || cp .env.example .env
+docker compose --env-file .env -f ci/docker-compose.yaml up --build
+```
+
+With [direnv](https://direnv.net/) allowed on `.envrc`, Infra's `use keroack` exports `PROJECT_VERSION` from `version.txt`. Without direnv, pass `PROJECT_VERSION="$(cat version.txt)"` or let Compose fall back to `local`.
+
 Compose starts the full profile with Envoy, a loopback Lighttpd origin, and PHP-FPM. The form defaults to Google's public reCAPTCHA test site key. To use your own key pair, set the public `RECAPTCHA_SITE_KEY` and its corresponding `RECAPTCHA_SECRET_KEY` in the local environment, then rebuild with Compose.
 
 Sites platform deploys the dual-architecture `runtime-static` image as one non-root container on port 8080. Its Contact page links to the social profiles in the footer. The `full` build profile includes the contact form and its PHP endpoint.
 
 The static image builds the site once on the builder's architecture with Bun's native JavaScript and CSS minifiers. It skips JavaScript development dependency installation. Full builds reuse the Bun and Composer lockfile layers when only application sources change.
 
-Use `bun ci --ignore-scripts` and Java 17 or newer to run `bun run build` followed by `bun run lint:html-validator`. The checker reads the generated HTML offline. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
+To initialize Infra tooling and install the pinned pre-commit hooks:
 
-With [uv](https://docs.astral.sh/uv/) installed, run `git submodule update --init --recursive` and `bash setup.sh hooks` to install the pinned Infra Git hooks.
+```sh
+git submodule update --init --recursive
+bash setup.sh development
+```
 
-## Build and verify a static image archive
+Use `bash setup.sh refresh` after editing `.keroack/agents.md` or bumping `third_party/keroack/infra` to regenerate Infra-owned files.
 
-The [Build image workflow](.github/workflows/build-image.yaml) uses native
-Buildx/Bake and targets the managed Sites runner set in `KEROACK_RUNNERS`.
-Portfolio owns the recipe and `.keroack/images.json`. The estate publisher
-takes the archive and receipt from the same successful run attempt.
+To run all linters, Bun and PHP tests, full and static builds, and offline Nu HTML validation in the exact pinned container toolchain:
 
-For a local export with the pinned Infra CLI, set `BUILDKIT_HOST` to a ready
-BuildKit endpoint and `BUILDX_BINARY` to the pinned standalone Buildx binary's
-absolute path.
-[Infra toolchain pins](third_party/keroack/infra/tools/internal/images/toolchain.json)
+```sh
+docker buildx bake --set '*.output=type=cacheonly' ci
+```
+
+To run the checks directly on the host instead, install Bun, PHP, Composer, and Java 17 or newer, then run `bun ci --ignore-scripts`, `bun run lint:all`, `bun run test:all`, `bun run build`, and `bun run lint:html-validator`. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
+
+## CI and image builds
+
+The [Quality workflow](.github/workflows/quality.yaml) is rendered by `keroack/infra` from `.keroack/ci.json` and `docker-bake.json`. It invokes `keroack/infra/.github/actions/bake` at the pinned Infra commit to run the `ci` target of `ci/Dockerfile` (ESLint, Prettier, PHPCS, Stylelint, Bun and PHP tests, full and static site builds, and offline Nu HTML validation) when matching paths change. On `main`, it drives remote BuildKit on the self-hosted ARC runner set configured in `KEROACK_CI_RUNNERS` or `KEROACK_IMAGE_RUNNERS` with read-only Harbor layer cache reuse from the `static` image target; on pull requests and non-`main` branches, it runs the same Bake target on `ubuntu-24.04`.
+
+The [Build images workflow](.github/workflows/build-image.yaml) is rendered by `keroack/infra`. On the managed runner set named by `KEROACK_IMAGE_RUNNERS`, it invokes `keroack/infra/.github/actions/images` at the pinned Infra commit, reads `.keroack/images.json` and `docker-bake.json`, and builds the dual-architecture `runtime-static` OCI archive (`linux/amd64` and `linux/arm64`) with Harbor layer caching. Before uploading `static.oci.tar` and `images-receipt.json` for the estate publisher, it verifies the archive's complete OCI closure. Dispatch with `verify_reproducibility=true` to compare the index digest against an uncached rebuild. The build uses the timestamp and revision of the latest change to a declared image input; the receipt identifies the checked-out commit.
+
+For a local export with the pinned Infra CLI, set `BUILDKIT_HOST` to a ready BuildKit endpoint and `BUILDX_BINARY` to the pinned standalone Buildx binary's absolute path ([Infra toolchain pins](third_party/keroack/infra/tools/internal/images/toolchain.json)):
 
 ```sh
 mkdir -p .cache
@@ -60,38 +77,7 @@ bash third_party/keroack/infra/tools/cmd/images/build.sh build \
   --output "$image_dir/images-receipt.json"
 ```
 
-Pass `--verify-reproducibility` to require a second build without cache and a
-matching index digest.
-
-Routine hosted runs use the Harbor layer cache for one build and validate the
-OCI archive for `linux/amd64` and `linux/arm64` before uploading `static.oci.tar`
-and `images-receipt.json`. Dispatch with `verify_reproducibility=true` to compare
-the index digest against an uncached rebuild. The build uses the timestamp and
-revision of the latest change to a declared image input. The receipt identifies
-the checked-out commit.
-
-To replay the hosted workflow step locally with synthetic
-archives and no real build, run `python3 -B -m unittest -v ci.test_build_image`
-with yq and the workflow's shell tools on `PATH`.
-
-On Linux, run as an unprivileged user with Python 3.11 or later, Skopeo with
-digest-preserving `copy --all` support, and umoci with rootless unpack support on
-`PATH`. Supply a local containers/image policy that permits Skopeo's copy and
-use the index digest recorded by the build.
-
-```sh
-python3 ci/verify_static_image.py /path/to/static.oci.tar \
-  --expected-index-digest "$index_digest" \
-  --policy /etc/containers/policy.json
-```
-
-The offline check verifies the index and each child before checking the
-effective filesystem, static pages, referenced assets, Envoy and Lighttpd configuration, and
-absence of PHP. It reports the archive SHA-256, the index digest, and the
-manifest and verified file hashes for each platform. Earlier single-manifest
-amd64 archives use `--expected-manifest-digest` and retain their original JSON
-format. These checks support uncompressed and gzip-compressed OCI layers. Run
-the fixtures with `python3 -B -m unittest -v ci.test_verify_static_image`.
+Pass `--verify-reproducibility` to require a second build without cache and a matching index digest.
 
 ## License
 

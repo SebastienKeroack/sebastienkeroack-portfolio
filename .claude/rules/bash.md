@@ -1,0 +1,1 @@
+../../third_party/keroack/infra/.claude/rules/bash.md

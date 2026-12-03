@@ -1,0 +1,248 @@
+import { describe, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { basename, extname, join, resolve } from 'node:path';
+import { bundle } from '../src/internal/bundle.mjs';
+
+const root = resolve(import.meta.dir, '../../..');
+const scratch = join(root, '.cache', 'static-output-tests');
+const siteOrigin = 'https://sebastienkeroack.com';
+
+const localizedPages = [
+  ['about.html', 'h2', 'SOFTWARE DEVELOPER', 'DÉVELOPPEUR LOGICIEL'],
+  [
+    '404.html',
+    'h1',
+    'Sorry, the page you are looking for could not be found!',
+    'Désolé, la page que vous recherchez est introuvable!',
+  ],
+  [
+    'experience/experience.html',
+    'h1',
+    'Professional experience',
+    'Expérience professionnelle',
+  ],
+  ['projects/projects.html', 'h1', 'Personal projects', 'Projets personnels'],
+  ['contact/contact.html', 'h1', 'Contact', 'Contact'],
+];
+
+const pages = [
+  ['index.html', 'en', null],
+  ['404.html', 'en', null],
+  ...['en', 'fr'].flatMap((lang, index) =>
+    localizedPages.map(([name, tag, enHeading, frHeading]) => [
+      `${lang}/${name}`,
+      lang,
+      [tag, index === 0 ? enHeading : frHeading],
+    ]),
+  ),
+];
+
+function srcsetUrls(value) {
+  const urls = [];
+  let remaining = value;
+  while (remaining) {
+    const match = remaining.match(/[^,\t\n\f\r ][^\t\n\f\r ]*/);
+    if (!match) break;
+    const url = match[0];
+    urls.push(url.replace(/,+$/, ''));
+    remaining = remaining.slice(match.index + url.length);
+    if (!url.endsWith(',')) {
+      const comma = remaining.indexOf(',');
+      remaining = comma === -1 ? '' : remaining.slice(comma + 1);
+    }
+  }
+  return urls;
+}
+
+function inspectHtml(html) {
+  const tags = new Set();
+  const headings = { h1: new Set(), h2: new Set() };
+  const assets = new Set();
+  let language = null;
+  let contactForm = false;
+  let contactDetails = false;
+  let unresolvedInclude = false;
+  let headingTag = null;
+  let headingText = '';
+  let moduleText = '';
+
+  const rewriter = new globalThis.HTMLRewriter()
+    .on('*', {
+      element(element) {
+        const tag = element.tagName.toLowerCase();
+        tags.add(tag);
+        if (tag === 'html') language = element.getAttribute('lang');
+        if (tag === 'form' && element.getAttribute('id') === 'contact-form')
+          contactForm = true;
+        if (element.getAttribute('id') === 'contact-details')
+          contactDetails = true;
+
+        let reference = null;
+        if (tag === 'img' || tag === 'script')
+          reference = element.getAttribute('src');
+        else if (
+          tag === 'link' &&
+          ['stylesheet', 'icon', 'apple-touch-icon'].includes(
+            element.getAttribute('rel'),
+          )
+        )
+          reference = element.getAttribute('href');
+        else if (
+          tag === 'meta' &&
+          element.getAttribute('property') === 'og:image'
+        )
+          reference = element.getAttribute('content');
+        if (reference) assets.add(reference);
+
+        if (tag === 'img' || tag === 'source') {
+          const srcset = element.getAttribute('srcset');
+          if (srcset) for (const url of srcsetUrls(srcset)) assets.add(url);
+        }
+      },
+    })
+    .on('h1, h2', {
+      element(element) {
+        const tag = element.tagName.toLowerCase();
+        headingTag = tag;
+        headingText = '';
+        element.onEndTag(() => {
+          headings[tag].add(headingText.trim().replace(/\s+/g, ' '));
+          headingTag = null;
+        });
+      },
+      text(chunk) {
+        if (headingTag) headingText += chunk.text;
+      },
+    })
+    .on('script[type="module"]:not([src])', {
+      element(element) {
+        moduleText = '';
+        element.onEndTag(() => {
+          for (const [, specifier] of moduleText.matchAll(
+            /\bfrom\s*(["'])([^"']+)\1/g,
+          ))
+            assets.add(specifier);
+        });
+      },
+      text(chunk) {
+        moduleText += chunk.text;
+      },
+    })
+    .onDocument({
+      comments(comment) {
+        if (comment.text.trimStart().startsWith('#include'))
+          unresolvedInclude = true;
+      },
+    });
+
+  rewriter.transform(html);
+  return {
+    assets,
+    contactDetails,
+    contactForm,
+    headings,
+    language,
+    tags,
+    unresolvedInclude,
+  };
+}
+
+async function walkEntries(directory) {
+  const results = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const full = join(directory, entry.name);
+    results.push({ entry, full });
+    if (entry.isDirectory()) results.push(...(await walkEntries(full)));
+  }
+  return results;
+}
+
+describe('built static site output', () => {
+  test('publishes localized pages, resolved assets, and favicons without PHP or symlinks', async () => {
+    await mkdir(scratch, { recursive: true });
+    const work = await mkdtemp(join(scratch, 'site-'));
+    try {
+      await bundle(join(root, 'core/public_html'), work, { profile: 'static' });
+      const site = join(work, 'public_html');
+
+      const entries = await walkEntries(site);
+      expect(entries.length).toBeGreaterThan(0);
+      for (const { entry, full } of entries) {
+        expect(entry.isSymbolicLink(), full).toBe(false);
+        expect(entry.name.toLowerCase().endsWith('.php'), full).toBe(false);
+      }
+      for (const icon of ['favicon.ico', 'favicon.svg']) {
+        const file = Bun.file(join(site, icon));
+        expect(await file.exists(), icon).toBe(true);
+        expect(file.size, icon).toBeGreaterThan(0);
+      }
+
+      for (const [name, lang, heading] of pages) {
+        const html = await Bun.file(join(site, name)).text();
+        const page = inspectHtml(html);
+
+        expect(page.language, name).toBe(lang);
+        expect(page.unresolvedInclude, name).toBe(false);
+        for (const required of ['html', 'head', 'title', 'body'])
+          expect(page.tags.has(required), `${name} missing <${required}>`).toBe(
+            true,
+          );
+
+        const localAssets = new Set();
+        for (const reference of page.assets) {
+          const url = new URL(reference, `${siteOrigin}/${name}`);
+          if (url.origin !== siteOrigin) continue;
+          const asset = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+          const file = Bun.file(join(site, asset));
+          expect(await file.exists(), `${name} -> /${asset}`).toBe(true);
+          const bytes = await file.bytes();
+          expect(bytes.byteLength, `/${asset}`).toBeGreaterThan(0);
+          if (asset.endsWith('.jpeg') || asset.endsWith('.webp')) {
+            const digest = Bun.CryptoHasher.hash('sha256', bytes, 'hex').slice(
+              0,
+              8,
+            );
+            expect(basename(asset, extname(asset)), `/${asset}`).toBe(digest);
+          }
+          localAssets.add(asset);
+        }
+
+        if (heading) {
+          const [tag, expectedText] = heading;
+          for (const required of ['header', 'main', 'h1', 'footer'])
+            expect(
+              page.tags.has(required),
+              `${name} missing <${required}>`,
+            ).toBe(true);
+          expect(page.headings[tag].has(expectedText), name).toBe(true);
+          expect(
+            [...localAssets].some((asset) => asset.endsWith('.min.css')),
+            name,
+          ).toBe(true);
+          expect(
+            [...localAssets].some(
+              (asset) =>
+                asset.endsWith('.min.js') || asset.endsWith('.min.mjs'),
+            ),
+            name,
+          ).toBe(true);
+        }
+
+        if (name.endsWith('/about.html'))
+          expect(
+            [...localAssets].some(
+              (asset) => asset.endsWith('.jpeg') || asset.endsWith('.webp'),
+            ),
+            name,
+          ).toBe(true);
+
+        if (name.endsWith('/contact/contact.html')) {
+          expect(page.contactForm, name).toBe(false);
+          expect(page.contactDetails, name).toBe(true);
+        }
+      }
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  });
+});

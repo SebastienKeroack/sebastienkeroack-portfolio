@@ -81,6 +81,14 @@ COPY core/public_html core/public_html
 RUN if [ "${RUN_LINT}" = "true" ]; then bun --bun run lint:all; fi
 RUN if [ "${RUN_TESTS}" = "true" ]; then bun --bun run test:all; fi
 
+FROM build AS ci
+
+RUN apk add --no-cache openjdk21-jre-headless
+RUN bun --bun run build \
+  && bun --bun run lint:html-validator \
+  && bun --no-install core/bun/src/build.mjs static \
+  && bun --bun run lint:html-validator
+
 FROM ${ORIGIN_IMAGE} AS origin
 FROM --platform=$BUILDPLATFORM ${ORIGIN_IMAGE} AS origin-debs
 

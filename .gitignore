@@ -6,6 +6,19 @@
 .cache/
 .local/
 .env
+.secret
+.direnv/
+
+# Local execution records, provider drafts, and workspaces
+.agents/PLANS.md
+.agents/TASKS.md
+.agents/plans/
+.agents/worktrees/
+.claude/worktrees/
+.qwen/worktrees/
+.zcode/plans/
+.zcode/workflow-drafts/
+.zcode/workflow-runs/
 
 # ==============================================================================
 # Editor and IDE files
@@ -21,7 +34,9 @@
 # ==============================================================================
 
 # General build and dependency
-.husky/_/
+__pycache__/
+*.py[cod]
+.pytest_cache/
 .venv/
 build/
 

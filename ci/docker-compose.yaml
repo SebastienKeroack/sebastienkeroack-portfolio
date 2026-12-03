@@ -4,7 +4,7 @@ x-build: &build
 
 services:
   backend:
-    image: sebastienkeroack-portfolio-backend:${PROJECT_VERSION}
+    image: sebastienkeroack-portfolio-backend:${PROJECT_VERSION:-local}
     build:
       <<: *build
       target: runtime-php
@@ -24,7 +24,7 @@ services:
 
   frontend:
     depends_on: [backend]
-    image: sebastienkeroack-portfolio-frontend:${PROJECT_VERSION}
+    image: sebastienkeroack-portfolio-frontend:${PROJECT_VERSION:-local}
     build:
       <<: *build
       target: runtime-envoy

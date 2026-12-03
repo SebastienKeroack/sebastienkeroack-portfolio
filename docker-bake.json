@@ -1,9 +1,19 @@
 {
+  "group": {
+    "default": {
+      "targets": ["static"]
+    }
+  },
   "target": {
     "static": {
       "context": ".",
       "dockerfile": "ci/Dockerfile",
       "target": "runtime-static"
+    },
+    "ci": {
+      "context": ".",
+      "dockerfile": "ci/Dockerfile",
+      "target": "ci"
     }
   }
 }

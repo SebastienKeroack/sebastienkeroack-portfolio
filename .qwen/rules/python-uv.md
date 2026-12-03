@@ -1,0 +1,1 @@
+../../third_party/keroack/infra/.qwen/rules/python-uv.md
