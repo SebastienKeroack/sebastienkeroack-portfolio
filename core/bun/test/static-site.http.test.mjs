@@ -110,20 +110,41 @@ const rows = [
 
 // Without a URL there is no server to ask.
 describe.skipIf(!base)('the static profile', () => {
-  test('revalidates gzip responses without serving the page body', async () => {
-    const url = new URL('/en/about', base);
-    const headers = { 'accept-encoding': 'gzip' };
-    const first = await fetch(url, { headers });
-    expect(first.status).toBe(200);
-    expect(first.headers.get('content-encoding')).toBe('gzip');
-    const validator = first.headers.get('etag');
-    expect(validator).toMatch(/^W\/".+"$/);
-    await first.arrayBuffer();
-    const second = await fetch(url, {
-      headers: { ...headers, 'if-none-match': validator },
+  for (const encoding of ['gzip', 'br'])
+    test(`serves and revalidates ${encoding} HTML`, async () => {
+      const url = new URL('/en/about', base);
+      const headers = { 'accept-encoding': encoding };
+      const identity = await fetch(url, {
+        headers: { 'accept-encoding': 'identity' },
+      });
+      const first = await fetch(url, { headers });
+      expect(first.status).toBe(200);
+      expect(first.headers.get('content-encoding')).toBe(encoding);
+      expect(first.headers.get('vary')).toMatch(/accept-encoding/i);
+      expect(identity.headers.get('vary')).toMatch(/accept-encoding/i);
+      const validator = first.headers.get('etag');
+      expect(validator).toBeTruthy();
+      expect(await first.text()).toBe(await identity.text());
+      const second = await fetch(url, {
+        headers: { ...headers, 'if-none-match': validator },
+      });
+      expect(second.status).toBe(304);
+      expect(await second.text()).toBe('');
     });
-    expect(second.status).toBe(304);
-    expect(await second.text()).toBe('');
+
+  test('respects clients that reject compression and serves byte ranges of the original', async () => {
+    const url = new URL('/en/about', base);
+    const identity = await fetch(url, {
+      headers: { 'accept-encoding': 'br;q=0, gzip;q=0' },
+    });
+    expect(identity.headers.get('content-encoding')).toBeNull();
+    const original = await identity.bytes();
+    const range = await fetch(url, {
+      headers: { range: 'bytes=0-4095', 'accept-encoding': 'br, gzip' },
+    });
+    expect(range.status).toBe(206);
+    expect(range.headers.get('content-encoding')).toBeNull();
+    expect(await range.bytes()).toEqual(original.subarray(0, 4096));
   });
 
   test('keeps localized missing assets out of the immutable cache', async () => {
@@ -384,6 +405,7 @@ describe.skipIf(!full)('the full contact profile', () => {
       }
       const invalid = await fetch(endpoint, post);
       expect(invalid.status).toBe(200);
+      expect(invalid.headers.has('x-powered-by')).toBe(false);
       const result = await invalid.text();
       expect(result).toMatch(/data-value=['"]false['"]/);
       expect(result).toContain(feedback);

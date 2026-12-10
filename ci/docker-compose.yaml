@@ -27,7 +27,7 @@ services:
     image: sebastienkeroack-portfolio-frontend:${PROJECT_VERSION:-local}
     build:
       <<: *build
-      target: runtime-envoy
+      target: runtime-full
       args:
         RUN_LINT: '${BUILD_RUN_LINT:-true}'
         RUN_TESTS: '${BUILD_RUN_TESTS:-true}'

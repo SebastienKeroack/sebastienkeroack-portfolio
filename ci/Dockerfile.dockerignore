@@ -9,5 +9,5 @@
 !core/public_html/**
 !core/php/**
 core/php/vendor/
-!ci/envoy/**
+!ci/lighttpd/**
 !ci/php/**

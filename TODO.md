@@ -3,9 +3,6 @@
 - **Set up a CI/CD pipeline**
   Automate the build, distribution, and publishing process to WHC.
 
-- **Inline the "theme-quick-init.js" script**
-  Use SSI (Server Side Includes) to inline this script for better performance.
-
 - **Migrate JavaScript files in "core/bun" to TypeScript**
   Convert existing JavaScript files in the `core/bun` directory to TypeScript for improved type safety and maintainability.
 

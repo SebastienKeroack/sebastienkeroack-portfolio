@@ -8,9 +8,7 @@
       "build_paths": [
         "ci/Dockerfile",
         "ci/Dockerfile.dockerignore",
-        "ci/envoy/envoy.yaml",
-        "ci/envoy/lighttpd.conf",
-        "ci/envoy/start.sh",
+        "ci/lighttpd/lighttpd.conf",
         "core/bun/src",
         "core/public_html",
         "version.txt"

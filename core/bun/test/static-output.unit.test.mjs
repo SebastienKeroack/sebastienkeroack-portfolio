@@ -226,15 +226,30 @@ describe('built static site output', () => {
             ),
             name,
           ).toBe(true);
+          const theme = html.match(/<script>[^<]*localStorage[^<]*<\/script>/);
+          expect(theme, name).not.toBeNull();
+          expect(theme.index, name).toBeLessThan(
+            html.indexOf('<link rel="stylesheet"'),
+          );
         }
 
-        if (name.endsWith('/about.html'))
+        if (name.endsWith('/about.html')) {
+          const forest = [...localAssets].filter((path) =>
+            path.startsWith('assets/images/backgrounds/'),
+          );
+          const variants = await Promise.all(
+            forest.map(async (path) => {
+              const file = Bun.file(join(site, path));
+              const { width } = await file.image().metadata();
+              expect(file.size, path).toBeLessThan(220_000);
+              return width;
+            }),
+          );
           expect(
-            [...localAssets].some(
-              (asset) => asset.endsWith('.jpeg') || asset.endsWith('.webp'),
-            ),
+            variants.sort((a, b) => a - b),
             name,
-          ).toBe(true);
+          ).toEqual([480, 768, 1080]);
+        }
 
         if (name.endsWith('/contact/contact.html')) {
           expect(page.contactForm, name).toBe(false);

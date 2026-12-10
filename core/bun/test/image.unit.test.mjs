@@ -19,7 +19,7 @@ const infraPin = () =>
 describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
   test('pins the bases of the static target by digest', () => {
     const dockerfile = read('ci/Dockerfile');
-    for (const name of ['BUN_IMAGE', 'ENVOY_IMAGE', 'ORIGIN_IMAGE'])
+    for (const name of ['BUN_IMAGE', 'ORIGIN_IMAGE'])
       expect(
         dockerfile.match(new RegExp(`^ARG ${name}=(.*)$`, 'm'))?.[1],
       ).toMatch(/@sha256:[0-9a-f]{64}$/);
@@ -54,10 +54,11 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
   });
 
   test('listens on both IPv4 and IPv6 on port 8080', () => {
-    const bootstrap = Bun.YAML.parse(read('ci/envoy/envoy.yaml'));
-    expect(
-      bootstrap.static_resources.listeners[0].address.socket_address,
-    ).toEqual({ address: '::', port_value: 8080, ipv4_compat: true });
+    const config = read('ci/lighttpd/lighttpd.conf');
+    expect(config).toMatch(/^server\.port = 8080$/m);
+    expect(config).toMatch(
+      /^\$SERVER\["socket"\] == "\[::\]:" \+ server\.port/m,
+    );
   });
 
   test('declares static and ci Bake targets with platforms owned by the descriptor', () => {

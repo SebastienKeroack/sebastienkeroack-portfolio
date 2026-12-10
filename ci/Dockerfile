@@ -1,10 +1,8 @@
 ARG BUN_IMAGE=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
-ARG ENVOY_IMAGE=envoyproxy/envoy:v1.40.2@sha256:8de97e654644827d62afdbf7e1d3dc9fee01a8690d410dd1c63a30dc6b6cecbb
 ARG ORIGIN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
-ARG PHP_IMAGE=php:8.6.0-fpm-alpine@sha256:31d659619113bbf45ca69dfb04c7220f095c2b814d58ea373204aaa237eeb2a1
+ARG PHP_IMAGE=php:8.6.0-fpm-alpine@sha256:04449e23e7c3dd2efab51369fae9c52a219567808b4134e434479f8b22b147ae
 ARG COMPOSER_IMAGE=composer:2.11.3@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365
 
-FROM ${ENVOY_IMAGE} AS envoy
 FROM ${COMPOSER_IMAGE} AS composer
 
 FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS site-source
@@ -98,27 +96,22 @@ RUN --mount=from=origin,source=/var/lib/dpkg/status,target=/target-status \
   && rm /etc/apt/apt.conf.d/docker-clean \
   && apt-get -o APT::Architecture="$TARGETARCH" -o Acquire::Check-Valid-Until=false update \
   && apt-get -o APT::Architecture="$TARGETARCH" -o Dir::State::status=/target-status \
-    install -y --download-only --no-install-recommends lighttpd tini \
+    install -y --download-only --no-install-recommends lighttpd lighttpd-mod-deflate \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt/*
 
 FROM origin AS frontend
 
-# Preserve the binary and directory timestamps across release epochs.
-RUN --mount=from=envoy,source=/usr/local/bin/envoy,target=/envoy \
-  install -p /envoy /usr/local/bin/envoy \
-  && touch -r /envoy /usr/local/bin
-
 ARG SOURCE_DATE_EPOCH
+# ldconfig's auxiliary cache records inode numbers from the build filesystem.
 RUN --mount=from=origin-debs,source=/var/cache/apt/archives,target=/debs \
   dpkg --install /debs/*.deb \
-  && rm -rf /var/log/apt/* /var/log/dpkg.log
+  && rm -rf /var/log/apt/* /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 
-COPY ci/envoy/envoy.yaml ci/envoy/lighttpd.conf /etc/portfolio/
-COPY --chmod=0755 ci/envoy/start.sh /usr/local/bin/portfolio-start
+COPY ci/lighttpd/lighttpd.conf /etc/portfolio/
 
 USER 65532:65532
 EXPOSE 8080
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/portfolio-start"]
+ENTRYPOINT ["/usr/sbin/lighttpd", "-D", "-f"]
 
 FROM frontend AS runtime-static
 
@@ -129,10 +122,10 @@ FROM build AS validated-site
 
 COPY --from=site /workspace/build/public_html /var/www/public_html
 
-FROM frontend AS runtime-envoy
+FROM frontend AS runtime-full
 
 COPY --from=validated-site /var/www/public_html /var/www/public_html
-COPY ci/envoy/fastcgi.conf /etc/portfolio/
+COPY ci/lighttpd/fastcgi.conf /etc/portfolio/
 CMD ["/etc/portfolio/fastcgi.conf"]
 
 FROM php-runtime AS runtime-php
@@ -149,6 +142,8 @@ USER 65532:65532
 EXPOSE 9000
 CMD ["php-fpm", "-F", \
   "-d", "variables_order=EGPCS", \
+  "-d", "expose_php=0", \
   "-d", "zend.assertions=-1", \
   "-d", "opcache.memory_consumption=16", \
-  "-d", "opcache.interned_strings_buffer=2"]
+  "-d", "opcache.interned_strings_buffer=2", \
+  "-d", "opcache.validate_timestamps=0"]

@@ -39,11 +39,10 @@
     <link rel="apple-touch-icon" href="/assets/images/icons/favicon-1x1.png">
 
     <!-- Stylesheets -->
+    <!--#include virtual="/_theme-quick-init.html"-->
     <link rel="stylesheet" href="/assets/styles/main.css">
     <link rel="stylesheet" href="/assets/styles/components/experience.css">
 
-    <!-- Scripts -->
-    <script src="/assets/scripts/utilities/theme-quick-init.js"></script>
   </head>
   <body>
     <!--#include virtual="/fr/_header.html"-->

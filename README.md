@@ -36,9 +36,9 @@ docker compose --env-file .env -f ci/docker-compose.yaml up --build
 
 With [direnv](https://direnv.net/) allowed on `.envrc`, Infra's `use keroack` exports `PROJECT_VERSION` from `version.txt`. Without direnv, pass `PROJECT_VERSION="$(cat version.txt)"` or let Compose fall back to `local`.
 
-Compose starts the full profile with Envoy, a loopback Lighttpd origin, and PHP-FPM. The form defaults to Google's public reCAPTCHA test site key. To use your own key pair, set the public `RECAPTCHA_SITE_KEY` and its corresponding `RECAPTCHA_SECRET_KEY` in the local environment, then rebuild with Compose.
+Compose starts Lighttpd and PHP-FPM for the full contact form. The form defaults to Google's public reCAPTCHA test site key. To use your own key pair, set the public `RECAPTCHA_SITE_KEY` and its corresponding `RECAPTCHA_SECRET_KEY` in the local environment, then rebuild with Compose.
 
-Sites platform deploys the dual-architecture `runtime-static` image as one non-root container on port 8080. Its Contact page links to the social profiles in the footer. The `full` build profile includes the contact form and its PHP endpoint.
+Sites platform deploys the dual-architecture `runtime-static` image as one non-root Lighttpd container on port 8080. Its Contact page links to the social profiles in the footer. Both profiles cache Brotli and gzip versions of static text assets in `/tmp`.
 
 The static image builds the site once on the builder's architecture with Bun's native JavaScript and CSS minifiers. It skips JavaScript development dependency installation. Full builds reuse the Bun and Composer lockfile layers when only application sources change.
 

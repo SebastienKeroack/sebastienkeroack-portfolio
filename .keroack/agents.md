@@ -6,7 +6,7 @@ Start the local full stack with `docker compose --env-file .env -f ci/docker-com
 
 ## Repository map
 
-- `ci/` holds the multi-stage Dockerfile, Compose configuration, and Envoy/Lighttpd/PHP runtime configs.
+- `ci/` holds the multi-stage Dockerfile, Compose configuration, and Lighttpd/PHP runtime configs.
 - `core/` holds the Bun build/test toolchain (`core/bun/`), PHP backend (`core/php/`), and multilingual site sources (`core/public_html/`).
 - `docs/` holds local development documentation.
 - `third_party/keroack/infra/` pins the shared Infra policy and validation engine.

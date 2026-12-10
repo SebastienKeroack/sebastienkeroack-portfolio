@@ -39,11 +39,11 @@
     <link rel="apple-touch-icon" href="/assets/images/icons/favicon-1x1.png">
 
     <!-- Stylesheets -->
+    <!--#include virtual="/_theme-quick-init.html"-->
     <link rel="stylesheet" href="/assets/styles/main.css">
     <link rel="stylesheet" href="/assets/styles/about.css">
 
     <!-- Scripts -->
-    <script src="/assets/scripts/utilities/theme-quick-init.js"></script>
     <script src="/assets/scripts/utilities/fade-in.js" defer></script>
   </head>
   <body>
@@ -52,7 +52,7 @@
       <div>
         <div id="author-card">
           <img alt="Fôret" src="/assets/images/backgrounds/forest-480w.webp"
-            srcset="/assets/images/backgrounds/forest-480w.webp 480w, /assets/images/backgrounds/forest-768w.webp 768w, /assets/images/backgrounds/forest-1536w.webp 1536w"
+            srcset="/assets/images/backgrounds/forest-480w.webp 480w, /assets/images/backgrounds/forest-768w.webp 768w, /assets/images/backgrounds/forest-1080w.webp 1080w"
             sizes="(max-width: 1023.98px) max(355px, 50vw), 355px" width="480" height="320">
           <img alt="Sébastien Kéroack" class="rounded" src="/assets/images/authors/author-200w.webp"
             srcset="/assets/images/authors/author-200w.webp 200w, /assets/images/authors/author-400w.webp 400w, /assets/images/authors/author-600w.webp 600w"
