@@ -96,6 +96,7 @@ async function renderPage(src, pathname, asset, options, chain = []) {
   if (!php) {
     rewriter.onDocument({
       async comments(comment) {
+        if (!/^\s*(?:[#!]|\[)/.test(comment.text)) return comment.remove();
         const include = comment.text.match(
           /^#include\s+virtual=["'](\/(?!\/)[^"']+)["']\s*$/,
         );

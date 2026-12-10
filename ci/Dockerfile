@@ -1,7 +1,7 @@
 ARG BUN_IMAGE=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
 ARG ORIGIN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG PHP_IMAGE=php:8.6.0-fpm-alpine@sha256:04449e23e7c3dd2efab51369fae9c52a219567808b4134e434479f8b22b147ae
-ARG COMPOSER_IMAGE=composer:2.11.3@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365
+ARG COMPOSER_IMAGE=composer/composer:2.11.3-bin@sha256:2990de2e55e336422625cdac47b76dcf66a19e5b624d9c8b2f2c30a016242a58
 
 FROM ${COMPOSER_IMAGE} AS composer
 
@@ -41,14 +41,14 @@ RUN apk add --no-cache --virtual .mbstring-build $PHPIZE_DEPS \
 FROM php-runtime AS composer-deps
 
 ENV COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_CACHE_DIR=/var/cache/composer
-COPY --from=composer /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer /composer /usr/local/bin/composer
 COPY core/php/composer.* /workspace/core/php/
 
 FROM composer-deps AS prod-deps
 
 RUN --mount=type=cache,target=/var/cache/composer,sharing=locked \
   composer --working-dir /workspace/core/php install \
-  --no-ansi --no-dev --no-interaction --no-progress --prefer-dist
+  --no-ansi --no-dev --no-autoloader --no-interaction --no-progress --prefer-dist
 
 FROM prod-deps AS prod-autoload
 
@@ -99,14 +99,28 @@ RUN --mount=from=origin,source=/var/lib/dpkg/status,target=/target-status \
     install -y --download-only --no-install-recommends lighttpd lighttpd-mod-deflate \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt/*
 
-FROM origin AS frontend
+FROM origin AS origin-files
 
-ARG SOURCE_DATE_EPOCH
-# ldconfig's auxiliary cache records inode numbers from the build filesystem.
+# ldd includes the architecture's ELF interpreter. Fixed mtimes keep this layer
+# reusable across site releases, including when its build cache predates the commit.
 RUN --mount=from=origin-debs,source=/var/cache/apt/archives,target=/debs \
   dpkg --install /debs/*.deb \
-  && rm -rf /var/log/apt/* /var/log/dpkg.log /var/cache/ldconfig/aux-cache
+  && install -d -m 1777 /runtime/tmp \
+  && mkdir -p /runtime/var/lib/dpkg \
+  && ldd /usr/sbin/lighttpd /usr/lib/lighttpd/*.so > /tmp/ldd \
+  && grep -oE '/[^ :()]+' /tmp/ldd | sort -u > /tmp/elf-files \
+  && xargs -a /tmp/elf-files cp -L --parents -t /runtime \
+  && cp -a --parents /etc/nsswitch.conf /etc/os-release /usr/lib/os-release \
+    /etc/localtime /usr/share/zoneinfo /usr/share/common-licenses /runtime \
+  && xargs -a /tmp/elf-files realpath /etc/os-release /etc/localtime \
+    | xargs dpkg-query -S | cut -d: -f1 | sort -u > /tmp/packages \
+  && xargs -a /tmp/packages dpkg-query -s > /runtime/var/lib/dpkg/status \
+  && xargs -a /tmp/packages -I% cp -L --parents /usr/share/doc/%/copyright /runtime \
+  && find /runtime -exec touch -h -d @0 {} +
 
+FROM scratch AS frontend
+
+COPY --from=origin-files /runtime /
 COPY ci/lighttpd/lighttpd.conf /etc/portfolio/
 
 USER 65532:65532

@@ -38,7 +38,7 @@ With [direnv](https://direnv.net/) allowed on `.envrc`, Infra's `use keroack` ex
 
 Compose starts Lighttpd and PHP-FPM for the full contact form. The form defaults to Google's public reCAPTCHA test site key. To use your own key pair, set the public `RECAPTCHA_SITE_KEY` and its corresponding `RECAPTCHA_SECRET_KEY` in the local environment, then rebuild with Compose.
 
-Sites platform deploys the dual-architecture `runtime-static` image as one non-root Lighttpd container on port 8080. Its Contact page links to the social profiles in the footer. Both profiles cache Brotli and gzip versions of static text assets in `/tmp`.
+Sites platform deploys the dual-architecture `runtime-static` image as one non-root Lighttpd container on port 8080. The image ships the server and its shared libraries from the pinned Debian snapshot. Its Contact page links to the social profiles in the footer. Both profiles cache Brotli and gzip versions of static text assets in `/tmp`.
 
 The static image builds the site once on the builder's architecture with Bun's native JavaScript and CSS minifiers. It skips JavaScript development dependency installation. Full builds reuse the Bun and Composer lockfile layers when only application sources change.
 
@@ -57,7 +57,7 @@ To run all linters, Bun and PHP tests, full and static builds, and offline Nu HT
 docker buildx bake --set '*.output=type=cacheonly' ci
 ```
 
-To run the checks directly on the host instead, install Bun, PHP, Composer, and Java 17 or newer, then run `bun ci --ignore-scripts`, `bun run lint:all`, `bun run test:all`, `bun run build`, and `bun run lint:html-validator`. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
+To run the checks directly on the host, install Bun, PHP, Composer, and Java 17 or newer, then run `bun ci --ignore-scripts`, `bun run lint:all`, `bun run test:all`, `bun run build`, and `bun run lint:html-validator`. Set `PORTFOLIO_STATIC_IMAGE` to the local image tag and `PORTFOLIO_STATIC_URL` and `PORTFOLIO_FULL_URL` to the running origins to include image size and HTTP checks. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
 
 ## CI and image builds
 

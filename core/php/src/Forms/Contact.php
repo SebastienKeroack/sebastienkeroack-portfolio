@@ -45,15 +45,18 @@ final class Contact {
         $key,
         "invalid_$key",
         static function (string $value) use ($valid): ?string {
-          // HTML maxlength counts UTF-16 code units.
+          // UTF-8 byte length bounds the UTF-16 length used by HTML maxlength.
           $limit = 255;
-          $value = mb_substr(strip_tags($value), 0, $limit, 'UTF-8');
-          $utf16 = mb_convert_encoding($value, 'UTF-16LE', 'UTF-8');
-          $value = mb_convert_encoding(
-            mb_strcut($utf16, 0, $limit * 2, 'UTF-16LE'),
-            'UTF-8',
-            'UTF-16LE',
-          );
+          $value = strip_tags($value);
+          if (strlen($value) > $limit) {
+            $prefix = mb_substr($value, 0, $limit, 'UTF-8');
+            $utf16 = mb_convert_encoding($prefix, 'UTF-16LE', 'UTF-8');
+            $value = mb_convert_encoding(
+              mb_strcut($utf16, 0, $limit * 2, 'UTF-16LE'),
+              'UTF-8',
+              'UTF-16LE',
+            );
+          }
           return $valid($value) ? $value : null;
         },
         $default,

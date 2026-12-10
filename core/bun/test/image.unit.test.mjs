@@ -5,6 +5,17 @@ import { join, resolve } from 'node:path';
 const root = resolve(import.meta.dir, '../../..');
 const exists = (path) => existsSync(join(root, path));
 const read = (path) => readFileSync(join(root, path), 'utf8');
+const staticImage = Bun.env.PORTFOLIO_STATIC_IMAGE;
+
+test.skipIf(!staticImage)(
+  'ships the static origin in under 24 MiB',
+  async () => {
+    const size =
+      await Bun.$`docker image inspect --format "{{.Size}}" ${staticImage}`.json();
+    expect(size).toBeLessThan(24 * 1024 * 1024);
+  },
+);
+
 const infraPin = () =>
   Bun.spawnSync(
     ['git', '-C', 'third_party/keroack/infra', 'rev-parse', 'HEAD'],

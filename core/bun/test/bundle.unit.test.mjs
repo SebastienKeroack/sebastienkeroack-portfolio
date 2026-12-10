@@ -192,13 +192,14 @@ test('publishes and refreshes one hashed sprite from a shared stylesheet', async
   const out = join(work, 'build');
   const site = join(out, 'public_html');
   const image = join(src, 'assets', 'icons.svg');
-  const include = '<!--#include virtual="/_icons.html"-->';
+  const include = '<!-- Page note --><!--#include virtual="/_icons.html"-->';
   try {
     await Bun.write(join(src, 'en', 'index.shtml'), include);
     await Bun.write(join(src, 'fr', 'index.shtml'), include);
     await Bun.write(
       join(src, '_icons.html'),
-      '<link rel="stylesheet" href="/assets/main.css"><span>Icons</span>',
+      '<!-- Fragment note --><!--! Attribution -->' +
+        '<link rel="stylesheet" href="/assets/main.css"><span>Icons</span>',
     );
     await Bun.write(
       join(src, 'assets', 'main.css'),
@@ -209,6 +210,8 @@ test('publishes and refreshes one hashed sprite from a shared stylesheet', async
     async function spritePath() {
       const html = await Bun.file(join(site, 'en', 'index.html')).text();
       expect(html).toContain('<span>Icons</span>');
+      expect(html).not.toContain(' note -->');
+      expect(html).toContain('<!--! Attribution -->');
       expect(await Bun.file(join(site, 'fr', 'index.html')).text()).toBe(html);
       expect(await Bun.file(join(site, '_icons.html')).exists()).toBe(false);
       const cssUrl = html.match(/href="([^"]+\.min\.css)"/)[1];
