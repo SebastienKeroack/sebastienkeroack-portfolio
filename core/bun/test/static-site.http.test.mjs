@@ -47,6 +47,7 @@ const followed = new Set(['/', '/en/', '/fr/']);
 // the body lacks, the request options.
 const rows = [
   ['/', 200, undefined, 'content="0; url=/en/"'],
+  ['/healthz', 200, null, 'ok\n'],
   ['/en/about', 200, null, enAbout, [refresh]],
   ['/fr/about', 200, null, frAbout, [refresh]],
   [

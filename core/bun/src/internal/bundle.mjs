@@ -17,7 +17,9 @@ const profilePages = new Map([
   ['full', new Bun.Glob('**/[^_]*.{html,shtml,php}')],
 ]);
 const testRecaptchaSiteKey = '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI';
-const publicFiles = new Bun.Glob('**/{.htaccess,favicon*.{ico,jpeg,png,svg}}');
+const publicFiles = new Bun.Glob(
+  '**/{.htaccess,healthz,favicon*.{ico,jpeg,png,svg}}',
+);
 const bundleEntries = new Map([
   ['.css', ['loader', 'css']],
   ['.js', ['kind', 'entry-point']],

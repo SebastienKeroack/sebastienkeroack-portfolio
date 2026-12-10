@@ -170,6 +170,9 @@ describe('built static site output', () => {
     try {
       await bundle(join(root, 'core/public_html'), work, { profile: 'static' });
       const site = join(work, 'public_html');
+      await expect(Bun.file(join(site, 'healthz')).text()).resolves.toBe(
+        'ok\n',
+      );
 
       const entries = await walkEntries(site);
       expect(entries.length).toBeGreaterThan(0);
