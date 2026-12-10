@@ -12,3 +12,12 @@ RewriteRule ^(.+)\.shtml$ /$1 [L,R]
 # rewrite the URL internally to serve that .shtml file.
 RewriteCond %{REQUEST_FILENAME}.shtml -f
 RewriteRule ^(.*)/?$ /$1.shtml [END]
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.(s?html)$">
+    Header set Cache-Control "public, no-cache, no-transform"
+  </FilesMatch>
+  <Files "contact-form-submit.php">
+    Header set Cache-Control "private, no-store, no-transform"
+  </Files>
+</IfModule>

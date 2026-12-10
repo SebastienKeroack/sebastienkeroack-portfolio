@@ -1,0 +1,26 @@
+main > article {
+  line-height: 1.6;
+  max-width: 68ch;
+  padding: clamp(1rem, 4vw, 3rem) 1rem;
+  width: 100%;
+}
+
+article h1 {
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.12;
+}
+
+article h2 {
+  font-size: 1.25rem;
+  margin: 1.8rem 0 0.35rem;
+}
+
+article p {
+  margin: 0.4rem 0 1rem;
+}
+
+article a:any-link {
+  color: var(--font-color-01);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}

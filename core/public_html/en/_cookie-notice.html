@@ -1,0 +1,16 @@
+<form id="cookie-choices" aria-labelledby="cookie-title" data-saved="Choices saved." data-temporary="Choices apply to this page. Your browser could not save them." hidden>
+  <h2 id="cookie-title" tabindex="-1">Your privacy choices</h2>
+  <p><span data-metrics hidden>Cloudflare analytics. </span><a href="/en/cookies/">Privacy settings</a></p>
+  <div class="cookie-actions">
+    <button value="deny">Decline all</button>
+    <button value="allow">Allow all</button>
+  </div>
+  <details>
+    <summary>Customize <span class="cookie-purposes" data-contact-only>Spam checks, drafts<span data-metrics hidden>, analytics</span></span></summary>
+    <label data-contact-only><input type="checkbox" value="verification"> Google reCAPTCHA for the contact form</label>
+    <label data-contact-only><input type="checkbox" value="drafts"> Save my message subject and text on this device</label>
+    <label data-metrics hidden><input type="checkbox" value="metrics"> Cloudflare Web Analytics</label>
+    <button value="save">Save my choices</button>
+  </details>
+</form>
+<output id="cookie-status" form="cookie-choices"></output>

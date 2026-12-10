@@ -10,7 +10,7 @@ header {
   position: fixed;
   top: 0;
   width: 100%;
-  z-index: 1;
+  z-index: 2;
 
   /* Title (Favicon | Sébastien Kéroack) */
   > a {
@@ -158,7 +158,7 @@ header {
         width: calc(40px + var(--header-sidebar-width));
       }
 
-      /* Navigation seperators */
+      /* Navigation separators */
       > div {
         align-self: center;
         background-color: var(--bg-color-05);

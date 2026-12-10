@@ -1,10 +1,14 @@
 import { expect, mock, test } from 'bun:test';
+import { resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
-const controller = new URL(
+const controller = resolve(
+  import.meta.dir,
   '../../public_html/assets/scripts/forms/contact.mjs',
-  import.meta.url,
 );
+const {
+  outputs: [bundle],
+} = await Bun.build({ entrypoints: [controller], format: 'iife' });
 
 function eventTarget() {
   const listeners = new Map();
@@ -27,15 +31,16 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
       ['undefined-store-message', 'Saved message'],
     ]);
     const button = { disabled: true, style: {}, textContent: 'Soumettre' };
-    const captcha = { dataset: { tabindex: '6' } };
+    const captcha = {};
     const status = { setAttribute: mock() };
-    const script = new EventTarget();
+    const script = Object.assign(new EventTarget(), { dataset: {} });
     const frame = Object.assign(eventTarget(), {
       hidden: true,
       before: mock(),
     });
     const elements = new Map([
       ['iframe', frame],
+      ['.verification-choice', {}],
       ['button[type="submit"]', button],
       ['.g-recaptcha', captcha],
     ]);
@@ -49,6 +54,7 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
       querySelector: (selector) => elements.get(selector),
     });
     const document = {
+      ...eventTarget(),
       documentElement: page,
       getElementById: () => form,
       createElement: (tag) => (tag === 'p' ? status : script),
@@ -86,8 +92,19 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
       },
       URLSearchParams,
     };
-    const source = await Bun.file(controller).text();
+    const source = await bundle.text();
     expect(() => runInNewContext(source, browser)).not.toThrow();
+    expect(document.head.append).not.toHaveBeenCalled();
+    expect(fields.get('subject').value).toBe('');
+    fields.get('subject').value = 'Private text';
+    fields.get('subject').dispatchEvent(new Event('change'));
+    expect(drafts.get('undefined-store-subject')).toBe('Saved subject');
+    fields.get('subject').value = '';
+    page.dataset.cookieChoices = 'drafts';
+    document.dispatchEvent(new Event('cookiechoices'));
+    expect(document.head.append).not.toHaveBeenCalled();
+    page.dataset.cookieChoices = 'drafts verification';
+    document.dispatchEvent(new Event('cookiechoices'));
     expect(document.head.append).toHaveBeenCalledWith(script);
     expect(observe).toHaveBeenCalledWith(page, {
       attributeFilter: ['data-theme'],
@@ -116,7 +133,6 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
     expect(new URL(script.src).searchParams.get('hl')).toBe('fr');
     expect(challenge).toMatchObject({
       sitekey: 'fake-public-key',
-      tabindex: 6,
       theme: 'light',
     });
     const readable = !['access', 'getItem'].includes(fault);

@@ -77,6 +77,18 @@ const rows = [
     [canonical('/fr/projects/'), 'Projets personnels'],
     [refresh],
   ],
+  [
+    '/en/cookies/',
+    200,
+    null,
+    [canonical('/en/cookies/'), 'Cookies and privacy choices'],
+  ],
+  [
+    '/fr/cookies/',
+    200,
+    null,
+    [canonical('/fr/cookies/'), 'Témoins et choix de confidentialité'],
+  ],
   ['/en/', 200, undefined, enAbout, [refresh]],
   ['/fr/', 200, undefined, frAbout, [refresh]],
   ['/en/projects', 301, '/en/projects/'],
@@ -163,6 +175,13 @@ describe.skipIf(!base)('the static profile', () => {
         redirect: followed.has(path) ? 'follow' : 'manual',
       });
       expect(response.status).toBe(status);
+      if (
+        (status === 200 || status === 404) &&
+        response.headers.get('content-type')?.startsWith('text/html')
+      )
+        expect(response.headers.get('cache-control'), path).toContain(
+          'no-transform',
+        );
       if (location !== undefined)
         expect(response.headers.get('location')).toBe(location);
       const text = await response.text();
@@ -387,6 +406,10 @@ describe.skipIf(!full)('the full contact profile', () => {
       expect(page.status).toBe(200);
       const html = await page.text();
       expect(html).toContain('id="contact-form"');
+      expect(html).toContain('value="verification"');
+      expect(html).toContain('value="drafts"');
+      expect(html).not.toMatch(/tabindex="[1-9]/);
+      expect(html).toContain('href="#social-links"');
       expect(html).toMatch(/data-recaptcha-site-key="[^"]+"/);
       expect(html).toMatch(/src="\/assets\/scripts\/forms\/[^"]+\.min\.js"/);
       expect(html).not.toContain('id="contact-details"');
@@ -406,6 +429,8 @@ describe.skipIf(!full)('the full contact profile', () => {
       const invalid = await fetch(endpoint, post);
       expect(invalid.status).toBe(200);
       expect(invalid.headers.has('x-powered-by')).toBe(false);
+      expect(invalid.headers.get('cache-control')).toContain('no-store');
+      expect(invalid.headers.get('cache-control')).toContain('no-transform');
       const result = await invalid.text();
       expect(result).toMatch(/data-value=['"]false['"]/);
       expect(result).toContain(feedback);

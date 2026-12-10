@@ -1,23 +1,23 @@
       <form id="contact-form" action="contact-form-submit.php" method="post" target="contact-form-target"
         data-recaptcha-site-key data-submitted-label="Soumis !" data-error-label="Impossible d’envoyer le formulaire. Réessayez.">
         <label>
-          <input autocomplete="name" maxlength="255" name="name" required placeholder="Nom" tabindex="1" type="text">
+          <input autocomplete="name" maxlength="255" name="name" required placeholder="Nom" type="text">
           <span>Nom</span>
         </label>
         <label>
-          <input autocomplete="email" maxlength="255" name="email" required placeholder="E-mail" tabindex="2" type="email">
+          <input autocomplete="email" maxlength="255" name="email" required placeholder="E-mail" type="email">
           <span>E-mail</span>
         </label>
         <label>
-          <input autocomplete="tel" maxlength="255" name="tel" placeholder="Téléphone (optionnel)" tabindex="3" type="tel">
+          <input autocomplete="tel" maxlength="255" name="tel" placeholder="Téléphone (optionnel)" type="tel">
           <span>Téléphone (optionnel)</span>
         </label>
         <label>
-          <input maxlength="255" name="subject" required placeholder="Sujet" tabindex="4" type="text">
+          <input maxlength="255" name="subject" required placeholder="Sujet" type="text">
           <span>Sujet</span>
         </label>
         <label>
-          <textarea name="message" required maxlength="16384" placeholder="Tapez les détails de votre message ici..." tabindex="5"></textarea>
+          <textarea name="message" required maxlength="16384" placeholder="Tapez les détails de votre message ici..."></textarea>
           <span>Message</span>
         </label>
         <div class="h-separator"></div>
@@ -25,9 +25,11 @@
           En soumettant ce formulaire, vous acceptez d'être responsable de son contenu et de respecter les lois locales et internationales.
           Vous acceptez également de ne pas utiliser ce formulaire pour envoyer du spam ou des messages publicitaires non sollicités.
         </small>
+        <p>Vous pouvez aussi me joindre sur mes <a href="#social-links">profils sociaux</a>.</p>
+        <p class="verification-choice">Pour envoyer ce message, autorisez Google reCAPTCHA à vérifier qu’il ne s’agit pas de pourriel. <a data-cookie-settings href="/fr/cookies/">Choisir les réglages de vérification</a>.</p>
         <fieldset>
-          <div class="g-recaptcha" data-tabindex="6"></div>
-          <button disabled type="submit" tabindex="7">Soumettre</button>
+          <div class="g-recaptcha"></div>
+          <button disabled type="submit">Soumettre</button>
         </fieldset>
         <iframe hidden name="contact-form-target" title="Résultat du formulaire de contact"></iframe>
       </form>

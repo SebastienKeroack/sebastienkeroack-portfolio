@@ -46,6 +46,12 @@ async function renderPage(src, pathname, asset, options, chain = []) {
   const references = new Set();
   const rewriter = new globalThis.HTMLRewriter();
 
+  rewriter.on('[data-contact-only]', {
+    element(element) {
+      if (options.profile === 'static') element.remove();
+      else element.removeAttribute('data-contact-only');
+    },
+  });
   rewriter.on('form[data-recaptcha-site-key]', {
     element(form) {
       form.setAttribute('data-recaptcha-site-key', options.recaptchaSiteKey);

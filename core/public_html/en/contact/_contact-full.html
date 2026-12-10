@@ -1,23 +1,23 @@
       <form id="contact-form" action="contact-form-submit.php" method="post" target="contact-form-target"
         data-recaptcha-site-key data-submitted-label="Submitted!" data-error-label="Unable to submit. Please try again.">
         <label>
-          <input autocomplete="name" maxlength="255" name="name" required placeholder="Name" tabindex="1" type="text">
+          <input autocomplete="name" maxlength="255" name="name" required placeholder="Name" type="text">
           <span>Name</span>
         </label>
         <label>
-          <input autocomplete="email" maxlength="255" name="email" required placeholder="E-mail" tabindex="2" type="email">
+          <input autocomplete="email" maxlength="255" name="email" required placeholder="E-mail" type="email">
           <span>E-mail</span>
         </label>
         <label>
-          <input autocomplete="tel" maxlength="255" name="tel" placeholder="Phone (optional)" tabindex="3" type="tel">
+          <input autocomplete="tel" maxlength="255" name="tel" placeholder="Phone (optional)" type="tel">
           <span>Phone (optional)</span>
         </label>
         <label>
-          <input maxlength="255" name="subject" required placeholder="Subject" tabindex="4" type="text">
+          <input maxlength="255" name="subject" required placeholder="Subject" type="text">
           <span>Subject</span>
         </label>
         <label>
-          <textarea name="message" required maxlength="16384" placeholder="Type your message details here..." tabindex="5"></textarea>
+          <textarea name="message" required maxlength="16384" placeholder="Type your message details here..."></textarea>
           <span>Message</span>
         </label>
         <div class="h-separator"></div>
@@ -25,9 +25,11 @@
           By submitting this form, you agree to be responsible for its content and to comply with local and international laws.
           You also agree not to use this form to send spam or unsolicited commercial messages.
         </small>
+        <p>You can also contact me through my <a href="#social-links">social profiles</a>.</p>
+        <p class="verification-choice">To send this message, allow Google reCAPTCHA to check for spam. <a data-cookie-settings href="/en/cookies/">Choose verification settings</a>.</p>
         <fieldset>
-          <div class="g-recaptcha" data-tabindex="6"></div>
-          <button disabled type="submit" tabindex="7">Submit Now</button>
+          <div class="g-recaptcha"></div>
+          <button disabled type="submit">Submit Now</button>
         </fieldset>
         <iframe hidden name="contact-form-target" title="Contact form result"></iframe>
       </form>

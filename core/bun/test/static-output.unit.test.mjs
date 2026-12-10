@@ -23,6 +23,12 @@ const localizedPages = [
   ],
   ['projects/projects.html', 'h1', 'Personal projects', 'Projets personnels'],
   ['contact/contact.html', 'h1', 'Contact', 'Contact'],
+  [
+    'cookies/cookies.html',
+    'h1',
+    'Cookies and privacy choices',
+    'Témoins et choix de confidentialité',
+  ],
 ];
 
 const pages = [
@@ -209,6 +215,12 @@ describe('built static site output', () => {
 
         if (heading) {
           const [tag, expectedText] = heading;
+          expect(html, name).toContain(`href="/${lang}/cookies/"`);
+          expect(html, name).toContain('id="cookie-choices"');
+          expect(html, name).not.toContain('value="verification"');
+          expect(html, name).not.toMatch(
+            /<(?:script|iframe|img)[^>]+src=["']https?:/i,
+          );
           for (const required of ['header', 'main', 'h1', 'footer'])
             expect(
               page.tags.has(required),

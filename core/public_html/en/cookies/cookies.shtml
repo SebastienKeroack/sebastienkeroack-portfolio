@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="light">
+  <head>
+    <meta charset="UTF-8">
+    <title>Cookies and privacy choices | Sébastien Kéroack</title>
+    <meta name="description" content="Choose which services this portfolio may use and see what it saves in your browser.">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <link rel="canonical" href="https://sebastienkeroack.com/en/cookies/">
+    <link rel="alternate" hreflang="en" href="https://sebastienkeroack.com/en/cookies/">
+    <link rel="alternate" hreflang="fr" href="https://sebastienkeroack.com/fr/cookies/">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <!--#include virtual="/_theme-quick-init.html"-->
+    <link rel="stylesheet" href="/assets/styles/main.css">
+    <link rel="stylesheet" href="/assets/styles/components/cookie-policy.css">
+  </head>
+  <body>
+    <!--#include virtual="/en/_header.html"-->
+    <main>
+      <article>
+        <h1>Cookies and privacy choices</h1>
+        <p>This portfolio is run by Sébastien Kéroack. You can browse it with all optional services turned off.</p>
+        <div id="cookie-settings"></div>
+        <noscript><p>JavaScript is off. Optional services stay off.</p></noscript>
+        <h2>What stays in your browser</h2>
+        <p>When you save or decline a choice, this site remembers it for 180 days in local storage on this browser. You can change it here at any time. If you select a light or dark theme, the site also remembers that setting until you change it or clear site data.</p>
+        <section data-contact-only>
+          <h2>Contact messages</h2>
+          <p><strong>Drafts.</strong> If you choose to save drafts, the subject and message stay in local storage on this device. They are removed after a successful submission, when you turn off drafts, or when the site next finds your choices have expired. Clearing site data also removes them.</p>
+          <p><strong>Spam protection.</strong> If you allow verification, the contact form loads Google reCAPTCHA. Google receives your IP address and browser information. It uses the <code>_GRECAPTCHA</code> cookie on <code>www.google.com</code> to detect automated activity. The cookie normally expires after 180 days. The site sends the verification token to Google when you submit. To contact me without Google verification, use my <a href="/en/contact/#social-links">social profiles</a>. <a href="https://developers.google.com/recaptcha/docs/faq#does-recaptcha-use-cookies">Google’s explanation of the cookie</a>.</p>
+        </section>
+        <h2>How the public preview uses Cloudflare</h2>
+        <p>Cloudflare delivers requests for <strong>dev.sebastienkeroack.com</strong> through a tunnel to this site. On that preview, you can also allow Cloudflare Web Analytics to measure page visits, referring sites and loading times. Its measurement script uses neither cookies nor browser storage. <a href="https://developers.cloudflare.com/web-analytics/get-started/rum-beacon/">How Cloudflare measures visits</a>.</p>
+        <h2>Change or remove a choice</h2>
+        <p>Open <strong>Cookie choices</strong> in the footer to change your settings. Turning off a service that is already running reloads that page. Clearing this site’s data in your browser also resets your choices.<span data-contact-only> To remove a cookie Google has already set, clear Google’s site data in your browser.</span></p>
+        <p>For a privacy question or request, use my <a href="/en/contact/">contact options</a>.</p>
+      </article>
+    </main>
+    <!--#include virtual="/_footer.html"-->
+  </body>
+</html>

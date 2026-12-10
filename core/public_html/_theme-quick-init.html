@@ -1,5 +1,12 @@
 <script>
-  document.documentElement.dataset.theme =
-    localStorage.getItem('theme') ||
-    (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  // # Native gap: Apply the chosen color scheme before the first paint.
+  {
+    const root = document.documentElement;
+    try {
+      const choice = localStorage.getItem('theme');
+      if (choice === 'light' || choice === 'dark') root.dataset.themePreference = choice;
+    } catch { /* The system theme also works without storage. */ }
+    root.dataset.theme = root.dataset.themePreference ||
+      (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  }
 </script>

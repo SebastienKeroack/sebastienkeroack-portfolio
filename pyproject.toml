@@ -11,4 +11,4 @@ dev = ["pre-commit>=4.6.2"]
 package = false
 
 [tool.codespell]
-ignore-regex = '\b(?:Allo|[Pp]rojets?|valide)\b'
+ignore-regex = '\b(?:adresse|Allo|appareil|[Mm]esure|[Pp]rojets?|PROJETS|responsable|reste|valide)\b'

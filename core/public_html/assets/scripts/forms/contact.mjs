@@ -1,5 +1,7 @@
 // # Native gap: The browser submits forms, but reCAPTCHA and iframe feedback need coordination.
 
+import { clearDrafts, draftKeys, read, write } from '../storage.mjs';
+
 const form = document.getElementById('contact-form');
 const page = document.documentElement;
 const result = form.querySelector('iframe');
@@ -11,23 +13,14 @@ status.textContent = form.dataset.errorLabel;
 status.hidden = true;
 result.before(status);
 
-function draftStorage(method, ...args) {
-  try {
-    return localStorage[method](...args);
-  } catch {
-    // Drafts are optional when storage is blocked or full.
-  }
-}
-
-const drafts = ['subject', 'message'].map((name) => {
-  // Preserve the keys used by releases that already saved drafts.
-  const key = `undefined-store-${name}`;
+let saveDrafts = false;
+let allowVerification = false;
+const drafts = Object.entries(draftKeys).map(([name, key]) => {
   const field = form.elements.namedItem(name);
-  field.value = draftStorage('getItem', key) ?? field.value;
-  field.addEventListener('change', () =>
-    draftStorage('setItem', key, field.value),
-  );
-  return key;
+  field.addEventListener('change', () => {
+    if (saveDrafts) write(key, field.value);
+  });
+  return { key, field };
 });
 
 let verified = false;
@@ -40,7 +33,7 @@ function updateButton() {
 }
 
 function verify(value) {
-  verified = value;
+  verified = value && allowVerification;
   updateButton();
 }
 
@@ -85,38 +78,61 @@ result.addEventListener('load', () => {
   if (submitted) {
     button.style.width = getComputedStyle(button).width;
     button.textContent = form.dataset.submittedLabel;
-    for (const key of drafts) draftStorage('removeItem', key);
+    if (saveDrafts) clearDrafts();
     updateButton();
   } else {
     verify(false);
-    globalThis.grecaptcha.reset(widget);
+    if (allowVerification) globalThis.grecaptcha.reset(widget);
   }
 });
 
-globalThis.recaptchaOnLoad = () => {
-  delete globalThis.recaptchaOnLoad;
-  widget = globalThis.grecaptcha.render(captcha, {
-    sitekey: form.dataset.recaptchaSiteKey,
-    tabindex: Number(captcha.dataset.tabindex),
-    theme: page.dataset.theme,
-    callback: () => verify(true),
-    'expired-callback': () => verify(false),
-    'error-callback': () => {
-      verify(false);
-      status.hidden = false;
-    },
-  });
-};
+function loadVerification() {
+  globalThis.recaptchaOnLoad = () => {
+    delete globalThis.recaptchaOnLoad;
+    if (!allowVerification) return;
+    widget = globalThis.grecaptcha.render(captcha, {
+      sitekey: form.dataset.recaptchaSiteKey,
+      theme: page.dataset.theme,
+      callback: () => verify(true),
+      'expired-callback': () => verify(false),
+      'error-callback': () => {
+        verify(false);
+        status.hidden = false;
+      },
+    });
+  };
 
-const script = document.createElement('script');
-const query = new URLSearchParams({
-  hl: page.lang,
-  onload: 'recaptchaOnLoad',
-  render: 'explicit',
-});
-script.src = `https://www.google.com/recaptcha/api.js?${query}`;
-script.addEventListener('error', () => {
-  delete globalThis.recaptchaOnLoad;
-  status.hidden = false;
-});
-document.head.append(script);
+  const script = document.createElement('script');
+  script.dataset.service = 'verification';
+  const query = new URLSearchParams({
+    hl: page.lang,
+    onload: 'recaptchaOnLoad',
+    render: 'explicit',
+  });
+  script.src = `https://www.google.com/recaptcha/api.js?${query}`;
+  script.addEventListener('error', () => {
+    delete globalThis.recaptchaOnLoad;
+    status.hidden = false;
+  });
+  document.head.append(script);
+}
+
+function applyChoices() {
+  const choices = (page.dataset.cookieChoices ?? '').split(' ');
+  const save = choices.includes('drafts');
+  if (save && !saveDrafts) {
+    for (const { key, field } of drafts) {
+      if (!field.value) field.value = read(key) ?? '';
+    }
+  }
+  saveDrafts = save;
+  const allow = choices.includes('verification');
+  const changed = allow !== allowVerification;
+  allowVerification = allow;
+  form.querySelector('.verification-choice').hidden = allow;
+  if (changed && allow) loadVerification();
+  if (!allow) verify(false);
+}
+
+document.addEventListener('cookiechoices', applyChoices);
+applyChoices();

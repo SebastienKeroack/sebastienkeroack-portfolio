@@ -1,0 +1,16 @@
+<form id="cookie-choices" aria-labelledby="cookie-title" data-saved="Choix enregistrés." data-temporary="Vos choix s’appliquent à cette page. Votre navigateur n’a pas pu les enregistrer." hidden>
+  <h2 id="cookie-title" tabindex="-1">Vos choix de confidentialité</h2>
+  <p><span data-metrics hidden>Statistiques Cloudflare. </span><a href="/fr/cookies/">Réglages</a></p>
+  <div class="cookie-actions">
+    <button value="deny">Tout refuser</button>
+    <button value="allow">Tout accepter</button>
+  </div>
+  <details>
+    <summary>Personnaliser <span class="cookie-purposes" data-contact-only>Antipourriel, brouillons<span data-metrics hidden>, visites</span></span></summary>
+    <label data-contact-only><input type="checkbox" value="verification"> Vérification du formulaire par Google reCAPTCHA</label>
+    <label data-contact-only><input type="checkbox" value="drafts"> Conserver l’objet et le texte de mon message sur cet appareil</label>
+    <label data-metrics hidden><input type="checkbox" value="metrics"> Mesure d’audience de Cloudflare Web Analytics</label>
+    <button value="save">Enregistrer mes choix</button>
+  </details>
+</form>
+<output id="cookie-status" form="cookie-choices"></output>
