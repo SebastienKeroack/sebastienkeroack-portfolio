@@ -72,6 +72,12 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     );
   });
 
+  test('keeps idle connections open past the gateway’s 60-second timeout', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    const seconds = config.match(/^server\.max-keep-alive-idle\s*=\s*(\d+)$/m);
+    expect(Number(seconds?.[1])).toBeGreaterThan(60);
+  });
+
   test('declares static and ci Bake targets with platforms owned by the descriptor', () => {
     expect(exists('.keroack/images.json')).toBe(true);
     const { bake_file } = JSON.parse(read('.keroack/images.json'));
