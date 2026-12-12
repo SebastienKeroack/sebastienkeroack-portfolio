@@ -36,7 +36,7 @@ docker compose --env-file .env -f ci/docker-compose.yaml up --build
 
 With [direnv](https://direnv.net/) allowed on `.envrc`, Infra's `use keroack` exports `PROJECT_VERSION` from `version.txt`. Without direnv, pass `PROJECT_VERSION="$(cat version.txt)"` or let Compose fall back to `local`.
 
-Compose starts Lighttpd and PHP-FPM for the full contact form. The form defaults to Google's public reCAPTCHA test site key. To use your own key pair, set the public `RECAPTCHA_SITE_KEY` and its corresponding `RECAPTCHA_SECRET_KEY` in the local environment, then rebuild with Compose.
+Compose starts Lighttpd and a shell-free PHP-FPM image for the full contact form. Run PHP CLI tools in the Dockerfile’s `build` stage. The form defaults to Google's public reCAPTCHA test site key. To use your own key pair, set the public `RECAPTCHA_SITE_KEY` and its corresponding `RECAPTCHA_SECRET_KEY` in the local environment, then rebuild with Compose.
 
 Sites platform deploys the dual-architecture `runtime-static` image as one non-root Lighttpd container on port 8080. The image ships the server and its shared libraries from the pinned Debian snapshot. Its Contact page links to the social profiles in the footer. Both profiles serve `/healthz` for HTTP probes and cache Brotli and gzip versions of static text assets in `/tmp`. HTML uses `Cache-Control: no-transform` to prevent Cloudflare from injecting Web Analytics before a visitor opts in. The portfolio loads the preview’s analytics tag on `dev.sebastienkeroack.com` after consent.
 
@@ -57,7 +57,7 @@ To run all linters, Bun and PHP tests, full and static builds, and offline Nu HT
 docker buildx bake --set '*.output=type=cacheonly' ci
 ```
 
-To run the checks directly on the host, install Bun, PHP, Composer, and Java 17 or newer, then run `bun ci --ignore-scripts`, `bun run lint:all`, `bun run test:all`, `bun run build`, and `bun run lint:html-validator`. Set `PORTFOLIO_STATIC_IMAGE` to the local image tag and `PORTFOLIO_STATIC_URL` and `PORTFOLIO_FULL_URL` to the running origins to include image size and HTTP checks. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
+To run the checks directly on the host, install Bun, PHP, Composer, and Java 17 or newer, then run `bun ci --ignore-scripts`, `bun run lint:all`, `bun run test:all`, `bun run build`, and `bun run lint:html-validator`. Set `PORTFOLIO_STATIC_IMAGE` and `PORTFOLIO_PHP_IMAGE` to the local image tags and `PORTFOLIO_STATIC_URL` and `PORTFOLIO_FULL_URL` to the running origins to include image size, OPcache and HTTP checks. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
 
 ## CI and image builds
 

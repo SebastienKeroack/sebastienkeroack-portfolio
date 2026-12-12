@@ -1,18 +1,6 @@
 /* Copyright 2025 Sébastien Kéroack. All Rights Reserved.
 ============================================================================= */
 
-main {
-  justify-content: flex-start;
-
-  /* Page title */
-  > :first-child {
-    align-items: center;
-    display: flex;
-    gap: 10px;
-    margin: 20px 0;
-  }
-}
-
 .project-container {
   break-after: page;
   display: flex;
@@ -175,11 +163,6 @@ main {
 
 /* Mobile */
 @media only screen and (width <= 1023.98px) {
-  /* Page title */
-  main > :first-child {
-    font-size: smaller;
-  }
-
   .project-container {
     height: unset;
     margin-bottom: unset;

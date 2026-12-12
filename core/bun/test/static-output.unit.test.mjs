@@ -174,6 +174,12 @@ describe('built static site output', () => {
         'ok\n',
       );
 
+      const manifest = await Bun.file(
+        join(work, 'bun/public_html.manifest.json'),
+      ).json();
+      expect(
+        manifest.assets['/assets/styles/components/contact.css'],
+      ).toBeUndefined();
       const entries = await walkEntries(site);
       expect(entries.length).toBeGreaterThan(0);
       for (const { entry, full } of entries) {
@@ -216,6 +222,7 @@ describe('built static site output', () => {
           localAssets.add(asset);
         }
 
+        expect(html.match(/rel="icon"/g), name).toHaveLength(1);
         if (heading) {
           const [tag, expectedText] = heading;
           expect(html, name).toContain(`href="/${lang}/cookies/"`);
@@ -248,7 +255,30 @@ describe('built static site output', () => {
           );
         }
 
+        if (name.endsWith('/projects/projects.html')) {
+          const covers = [...localAssets].filter((path) =>
+            path.startsWith('assets/images/projects/'),
+          );
+          expect(covers, name).toHaveLength(15);
+          const bytes = covers.reduce(
+            (total, path) => total + Bun.file(join(site, path)).size,
+            0,
+          );
+          expect(bytes, name).toBeLessThan(309_000);
+        }
+
         if (name.endsWith('/about.html')) {
+          const script = [...localAssets].find((asset) =>
+            asset.endsWith('.min.js'),
+          );
+          expect(Bun.file(join(site, script)).size).toBeLessThan(3700);
+          expect(html.match(/<script [^>]*src=/g), name).toHaveLength(1);
+          const budgets = {
+            360: 26_000,
+            480: 35_000,
+            768: 90_000,
+            1080: 180_000,
+          };
           const forest = [...localAssets].filter((path) =>
             path.startsWith('assets/images/backgrounds/'),
           );
@@ -256,15 +286,18 @@ describe('built static site output', () => {
             forest.map(async (path) => {
               const file = Bun.file(join(site, path));
               const { width } = await file.image().metadata();
-              expect(file.size, path).toBeLessThan(220_000);
+              expect(file.size, path).toBeLessThan(budgets[width]);
               return width;
             }),
           );
           expect(
             variants.sort((a, b) => a - b),
             name,
-          ).toEqual([480, 768, 1080]);
+          ).toEqual(Object.keys(budgets).map(Number));
         }
+
+        if (/\/(?:contact|cookies|404)\.html$/.test(name))
+          expect(html.match(/rel="stylesheet"/g), name).toHaveLength(1);
 
         if (name.endsWith('/contact/contact.html')) {
           expect(page.contactForm, name).toBe(false);

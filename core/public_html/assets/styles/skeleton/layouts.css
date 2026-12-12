@@ -14,3 +14,21 @@ main {
   min-height: calc(100vh - var(--header-topbar-height));
   width: 100%;
 }
+
+main.titled {
+  justify-content: flex-start;
+
+  /* Page title */
+  > :first-child {
+    align-items: center;
+    display: flex;
+    gap: 10px;
+    margin: 20px 0;
+  }
+}
+
+@media only screen and (width <= 1023.98px) {
+  main.titled > :first-child {
+    font-size: smaller;
+  }
+}

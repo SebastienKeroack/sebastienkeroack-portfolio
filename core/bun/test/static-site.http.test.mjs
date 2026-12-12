@@ -145,6 +145,22 @@ describe.skipIf(!base)('the static profile', () => {
       expect(await second.text()).toBe('');
     });
 
+  for (const encoding of ['br', 'gzip'])
+    test(`compresses the shared JavaScript bundle with ${encoding}`, async () => {
+      const page = await fetch(new URL('/en/contact/', base));
+      const [, src] = (await page.text()).match(
+        /<script src="([^"]+\.min\.js)"/,
+      );
+      const response = await fetch(new URL(src, base), {
+        headers: { 'accept-encoding': encoding },
+      });
+      expect(response.headers.get('content-encoding')).toBe(encoding);
+      expect(response.headers.get('vary')).toMatch(/accept-encoding/i);
+      expect(Number(response.headers.get('content-length'))).toBeLessThan(
+        (await response.bytes()).length,
+      );
+    });
+
   test('respects clients that reject compression and serves byte ranges of the original', async () => {
     const url = new URL('/en/about', base);
     const identity = await fetch(url, {

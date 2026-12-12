@@ -2,16 +2,6 @@
 ============================================================================= */
 
 main {
-  justify-content: flex-start;
-
-  /* Page title */
-  > :first-child {
-    align-items: center;
-    display: flex;
-    gap: 10px;
-    margin: 20px 0;
-  }
-
   > form {
     align-items: stretch;
     background-color: var(--bg-color-03);
@@ -114,16 +104,9 @@ main {
 
 /* Mobile */
 @media only screen and (width <= 1023.98px) {
-  main {
-    /* Page title */
-    > :first-child {
-      font-size: smaller;
-    }
-
-    > form > fieldset {
-      flex-direction: column;
-      gap: 10px;
-    }
+  main > form > fieldset {
+    flex-direction: column;
+    gap: 10px;
   }
 }
 

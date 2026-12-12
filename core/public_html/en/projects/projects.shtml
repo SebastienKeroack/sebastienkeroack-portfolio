@@ -33,10 +33,7 @@
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image">
 
-    <!-- Favicons -->
-    <link rel="icon" href="/favicon.ico">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/assets/images/icons/favicon-1x1.png">
+    <!--#include virtual="/_icons.html"-->
 
     <!-- Stylesheets -->
     <!--#include virtual="/_theme-quick-init.html"-->
@@ -46,7 +43,7 @@
   </head>
   <body>
     <!--#include virtual="/en/_header.html"-->
-    <main>
+    <main class="titled">
       <div>
         <div class="favicon"></div>
         <h1>Personal projects</h1>

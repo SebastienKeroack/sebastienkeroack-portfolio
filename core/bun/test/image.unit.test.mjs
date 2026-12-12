@@ -5,14 +5,33 @@ import { join, resolve } from 'node:path';
 const root = resolve(import.meta.dir, '../../..');
 const exists = (path) => existsSync(join(root, path));
 const read = (path) => readFileSync(join(root, path), 'utf8');
-const staticImage = Bun.env.PORTFOLIO_STATIC_IMAGE;
+const phpImage = Bun.env.PORTFOLIO_PHP_IMAGE;
 
-test.skipIf(!staticImage)(
-  'ships the static origin in under 24 MiB',
+for (const [profile, image, budget] of [
+  ['static', Bun.env.PORTFOLIO_STATIC_IMAGE, 13],
+  ['PHP', phpImage, 80],
+])
+  test.skipIf(!image)(
+    `ships the ${profile} runtime in under ${budget} MiB`,
+    async () => {
+      const size =
+        await Bun.$`docker image inspect --format "{{.Size}}" ${image}`.json();
+      expect(size).toBeLessThan(budget * 1024 * 1024);
+    },
+  );
+
+test.skipIf(!phpImage)(
+  'bounds the FPM opcode cache for the contact endpoint',
   async () => {
-    const size =
-      await Bun.$`docker image inspect --format "{{.Size}}" ${staticImage}`.json();
-    expect(size).toBeLessThan(24 * 1024 * 1024);
+    const command =
+      await Bun.$`docker image inspect --format "{{json .Config.Cmd}}" ${phpImage}`.json();
+    const info = await Bun.$`docker run --rm ${phpImage} ${command} -i`.text();
+    const settings = info
+      .split('\n')
+      .filter((line) => line.startsWith('opcache.'));
+    expect(settings).toContain('opcache.memory_consumption => 8 => 8');
+    expect(settings).toContain('opcache.interned_strings_buffer => 1 => 1');
+    expect(settings).toContain('opcache.max_accelerated_files => 200 => 200');
   },
 );
 

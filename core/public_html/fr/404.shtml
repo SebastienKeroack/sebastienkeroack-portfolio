@@ -32,15 +32,11 @@
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image">
 
-    <!-- Favicons -->
-    <link rel="icon" href="/favicon.ico">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/assets/images/icons/favicon-1x1.png">
+    <!--#include virtual="/_icons.html"-->
 
     <!-- Stylesheets -->
     <!--#include virtual="/_theme-quick-init.html"-->
     <link rel="stylesheet" href="/assets/styles/main.css">
-    <link rel="stylesheet" href="/assets/styles/404.css">
 
   </head>
   <body>

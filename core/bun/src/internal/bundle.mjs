@@ -76,6 +76,7 @@ async function renderPage(src, pathname, asset, options, chain = []) {
   for (const [selector, attribute] of Object.entries(assetAttributes))
     rewriter.on(selector, {
       async element(element) {
+        if (element.removed) return;
         const value = element.getAttribute(attribute);
         const rewritten = await rewriteUrl(value);
         if (rewritten !== value) element.setAttribute(attribute, rewritten);
@@ -283,16 +284,10 @@ export async function bundle(
       return pathname;
     }
 
-    const directory = posix.dirname(pathname);
-    const staged = join(candidate, directory, `.asset-${crypto.randomUUID()}`);
-    await Bun.write(staged, input);
-    const hash = new Bun.CryptoHasher('sha256');
-    for await (const chunk of Bun.file(staged).stream()) hash.update(chunk);
-    const built = posix.join(
-      directory,
-      hash.digest('hex').slice(0, 8) + extension,
-    );
-    await rename(staged, join(candidate, built));
+    const bytes = await input.bytes();
+    const hash = Bun.CryptoHasher.hash('sha256', bytes, 'hex').slice(0, 8);
+    const built = posix.join(posix.dirname(pathname), hash + extension);
+    await Bun.write(join(candidate, built), bytes);
     return built;
   }
 

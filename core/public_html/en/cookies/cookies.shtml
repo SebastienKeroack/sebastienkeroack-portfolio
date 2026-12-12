@@ -12,7 +12,6 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <!--#include virtual="/_theme-quick-init.html"-->
     <link rel="stylesheet" href="/assets/styles/main.css">
-    <link rel="stylesheet" href="/assets/styles/components/cookie-policy.css">
   </head>
   <body>
     <!--#include virtual="/en/_header.html"-->

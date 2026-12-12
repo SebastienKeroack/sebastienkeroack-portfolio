@@ -107,11 +107,12 @@ RUN --mount=from=origin-debs,source=/var/cache/apt/archives,target=/debs \
   dpkg --install /debs/*.deb \
   && install -d -m 1777 /runtime/tmp \
   && mkdir -p /runtime/var/lib/dpkg \
-  && ldd /usr/sbin/lighttpd /usr/lib/lighttpd/*.so > /tmp/ldd \
+  && ldd /usr/sbin/lighttpd /usr/lib/lighttpd/mod_accesslog.so \
+    /usr/lib/lighttpd/mod_deflate.so /usr/lib/lighttpd/mod_h2.so > /tmp/ldd \
   && grep -oE '/[^ :()]+' /tmp/ldd | sort -u > /tmp/elf-files \
   && xargs -a /tmp/elf-files cp -L --parents -t /runtime \
   && cp -a --parents /etc/nsswitch.conf /etc/os-release /usr/lib/os-release \
-    /etc/localtime /usr/share/zoneinfo /usr/share/common-licenses /runtime \
+    /etc/localtime /usr/share/zoneinfo/Etc/UTC /usr/share/common-licenses /runtime \
   && xargs -a /tmp/elf-files realpath /etc/os-release /etc/localtime \
     | xargs dpkg-query -S | cut -d: -f1 | sort -u > /tmp/packages \
   && xargs -a /tmp/packages dpkg-query -s > /runtime/var/lib/dpkg/status \
@@ -142,10 +143,12 @@ COPY --from=validated-site /var/www/public_html /var/www/public_html
 COPY ci/lighttpd/fastcgi.conf /etc/portfolio/
 CMD ["/etc/portfolio/fastcgi.conf"]
 
-FROM php-runtime AS runtime-php
+FROM scratch AS runtime-php
 
+COPY --from=php-runtime --parents /etc /lib /usr/lib /usr/share/ca-certificates \
+  /usr/local/etc /usr/local/lib/php/extensions /usr/local/sbin/php-fpm /tmp /
+COPY --from=php-runtime /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini
 WORKDIR /var/www
-RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 COPY core/php/language core/php/language
 COPY core/php/src core/php/src
 COPY --from=prod-autoload /workspace/core/php/vendor core/php/vendor
@@ -154,10 +157,12 @@ COPY ci/php/pool.conf /usr/local/etc/php-fpm.d/zzz-portfolio.conf
 
 USER 65532:65532
 EXPOSE 9000
-CMD ["php-fpm", "-F", \
+STOPSIGNAL SIGQUIT
+CMD ["/usr/local/sbin/php-fpm", "-F", \
   "-d", "variables_order=EGPCS", \
   "-d", "expose_php=0", \
   "-d", "zend.assertions=-1", \
-  "-d", "opcache.memory_consumption=16", \
-  "-d", "opcache.interned_strings_buffer=2", \
+  "-d", "opcache.memory_consumption=8", \
+  "-d", "opcache.max_accelerated_files=200", \
+  "-d", "opcache.interned_strings_buffer=1", \
   "-d", "opcache.validate_timestamps=0"]

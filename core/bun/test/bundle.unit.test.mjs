@@ -103,9 +103,9 @@ test('fingerprints the bytes actually published when an asset changes during the
   try {
     await write(image, 'Original asset');
     await write(join(src, 'index.html'), '<img src="/images/cover.webp">');
-    const copies = spyOn(Bun, 'write').mockImplementation(
+    const copies = spyOn(Bun, 'write').mockImplementationOnce(
       async (path, data, options) => {
-        if (data?.name === image) await write(image, 'Changed asset');
+        await write(image, 'Changed asset');
         return write(path, data, options);
       },
     );
@@ -124,7 +124,8 @@ test('fingerprints the bytes actually published when an asset changes during the
       0,
       8,
     );
-    expect(published).toBe('Changed asset');
+    expect(await Bun.file(image).text()).toBe('Changed asset');
+    expect(published).toBe('Original asset');
     expect(url).toBe(`/images/${digest}.webp`);
   } finally {
     await rm(work, { recursive: true, force: true });

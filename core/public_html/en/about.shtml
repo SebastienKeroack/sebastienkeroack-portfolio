@@ -33,18 +33,12 @@
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image">
 
-    <!-- Favicons -->
-    <link rel="icon" href="/favicon.ico">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/assets/images/icons/favicon-1x1.png">
+    <!--#include virtual="/_icons.html"-->
 
     <!-- Stylesheets -->
     <!--#include virtual="/_theme-quick-init.html"-->
     <link rel="stylesheet" href="/assets/styles/main.css">
     <link rel="stylesheet" href="/assets/styles/about.css">
-
-    <!-- Scripts -->
-    <script src="/assets/scripts/utilities/fade-in.js" defer></script>
   </head>
   <body>
     <!--#include virtual="/en/_header.html"-->
@@ -52,7 +46,7 @@
       <div>
         <div id="author-card">
           <img alt="Forest" src="/assets/images/backgrounds/forest-480w.webp"
-            srcset="/assets/images/backgrounds/forest-480w.webp 480w, /assets/images/backgrounds/forest-768w.webp 768w, /assets/images/backgrounds/forest-1080w.webp 1080w"
+            srcset="/assets/images/backgrounds/forest-360w.webp 360w, /assets/images/backgrounds/forest-480w.webp 480w, /assets/images/backgrounds/forest-768w.webp 768w, /assets/images/backgrounds/forest-1080w.webp 1080w"
             sizes="(max-width: 1023.98px) max(355px, 50vw), 355px" width="480" height="320">
           <img alt="Sébastien Kéroack" src="/assets/images/authors/author-200w.webp"
             srcset="/assets/images/authors/author-200w.webp 200w, /assets/images/authors/author-400w.webp 400w, /assets/images/authors/author-600w.webp 600w"
