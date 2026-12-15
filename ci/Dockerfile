@@ -1,7 +1,7 @@
 ARG BUN_IMAGE=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
 ARG ORIGIN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG PHP_IMAGE=php:8.6.0-fpm-alpine@sha256:04449e23e7c3dd2efab51369fae9c52a219567808b4134e434479f8b22b147ae
-ARG COMPOSER_IMAGE=composer/composer:2.11.3-bin@sha256:2990de2e55e336422625cdac47b76dcf66a19e5b624d9c8b2f2c30a016242a58
+ARG COMPOSER_IMAGE=composer/composer:2.11.4-bin@sha256:d3e0428ae2845c9a97ffc106720a3eacd8316729f976b760b29c226a84fce6af
 
 FROM ${COMPOSER_IMAGE} AS composer
 
@@ -61,16 +61,19 @@ RUN --mount=type=cache,target=/var/cache/composer,sharing=locked \
   composer --working-dir /workspace/core/php install \
   --no-ansi --no-interaction --no-progress --prefer-dist
 
-FROM php-runtime AS build
+FROM php-runtime AS tools
+
+RUN apk add --no-cache git libstdc++
+COPY --from=bun-deps /usr/local/bin/bun /usr/local/bin/bun
+WORKDIR /workspace
+
+FROM tools AS build
 
 ARG RUN_LINT=true
 ARG RUN_TESTS=true
 
-RUN apk add --no-cache git libstdc++
-COPY --from=bun-deps /usr/local/bin/bun /usr/local/bin/bun
 COPY --from=bun-deps /workspace/node_modules /workspace/node_modules
 COPY --from=dev-deps /workspace/core/php/vendor /workspace/core/php/vendor
-WORKDIR /workspace
 COPY .gitignore bunfig.toml jsconfig.json package.json version.txt ./
 COPY core/bun core/bun
 COPY core/php core/php
@@ -79,10 +82,11 @@ COPY core/public_html core/public_html
 RUN if [ "${RUN_LINT}" = "true" ]; then bun --bun run lint:all; fi
 RUN if [ "${RUN_TESTS}" = "true" ]; then bun --bun run test:all; fi
 
-FROM build AS ci
+FROM tools AS ci
 
 RUN apk add --no-cache openjdk21-jre-headless
-RUN bun --bun run build \
+RUN --mount=from=build,source=/workspace,target=/workspace,rw \
+  bun --bun run build \
   && bun --bun run lint:html-validator \
   && bun --no-install core/bun/src/build.mjs static \
   && bun --bun run lint:html-validator

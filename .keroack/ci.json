@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "bake_file": "docker-bake.json",
+  "infra_checkout": false,
   "checks": {
     "ci": {
       "paths": [

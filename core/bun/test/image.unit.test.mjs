@@ -47,6 +47,15 @@ const infraPin = () =>
 
 // The Docker build omits source-control metadata and the recipe itself.
 describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
+  const runner = 'ubuntu-24.04-2c-3g';
+  const runnerImage =
+    /^ghcr\.io\/actions\/actions-runner:2\.339\.0@sha256:[0-9a-f]{64}$/;
+  const checkoutOptions = {
+    'persist-credentials': false,
+    'fetch-depth': 0,
+    filter: 'blob:none',
+  };
+
   test('pins the bases of the static target by digest', () => {
     const dockerfile = read('ci/Dockerfile');
     for (const name of ['BUN_IMAGE', 'ORIGIN_IMAGE'])
@@ -122,12 +131,29 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(dockerfile).toMatch(/^FROM \S+ AS ci$/m);
   });
 
+  test('caches Java independently and validates the tested workspace', () => {
+    const dockerfile = read('ci/Dockerfile');
+    const ci = dockerfile
+      .split(/^FROM /m)
+      .find((stage) => /^\S+ AS ci$/m.test(stage));
+    expect(ci).not.toMatch(/^build AS ci/);
+    expect(ci).toMatch(
+      /openjdk21-jre-headless\nRUN --mount=from=build,source=\/workspace,target=\/workspace,rw /,
+    );
+  });
+
   test('declares path-scoped Bake CI checks backed by the static image cache', () => {
     expect(exists('.keroack/ci.json')).toBe(true);
     expect(read('.keroack/project.toml')).not.toMatch(/^\s*public\s*=/m);
     const ci = JSON.parse(read('.keroack/ci.json'));
     const images = JSON.parse(read('.keroack/images.json'));
-    expect(Object.keys(ci).sort()).toEqual(['bake_file', 'checks', 'schema']);
+    expect(Object.keys(ci).sort()).toEqual([
+      'bake_file',
+      'checks',
+      'infra_checkout',
+      'schema',
+    ]);
+    expect(ci.infra_checkout).toBe(false);
     expect(ci.schema).toBe(1);
     expect(ci.bake_file).toBe('docker-bake.json');
     expect(Object.keys(ci.checks)).toEqual(['ci']);
@@ -145,23 +171,29 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     // Bun's YAML 1.2 core schema keeps `on` a string key.
     const workflow = Bun.YAML.parse(text);
     expect(Object.keys(workflow.on).sort()).toEqual([
-      'push',
       'workflow_dispatch',
+      'workflow_run',
     ]);
-    expect(workflow.on.push).toEqual({ branches: ['main'] });
+    expect(workflow.on.workflow_run).toEqual({
+      workflows: ['Quality'],
+      types: ['completed'],
+      branches: ['main'],
+    });
     expect(workflow.permissions).toEqual({ contents: 'read' });
 
     const jobs = Object.values(workflow.jobs);
     expect(jobs).toHaveLength(1);
     const [job] = jobs;
-    expect(job.if).toBe(
-      "vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''",
+    expect(job.if.replace(/\s+/g, ' ')).toBe(
+      "vars.ACT != 'true' && vars.KEROACK_ARC_ENABLED == 'true' " +
+        "&& (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' " +
+        "&& github.event.workflow_run.head_branch == 'main' " +
+        '&& github.event.workflow_run.head_repository.full_name == github.repository ' +
+        '&& github.event.workflow_run.head_sha == github.sha))',
     );
-    expect(job['runs-on']).toBe('${{ vars.KEROACK_IMAGE_RUNNERS }}');
+    expect(job['runs-on']).toBe(runner);
     expect(job.services).toBeUndefined();
-    expect(job.container.image).toMatch(
-      /^ghcr\.io\/actions\/actions-runner:2\.338\.2@sha256:[0-9a-f]{64}$/,
-    );
+    expect(job.container.image).toMatch(runnerImage);
     // Pinned remote actions only: no local action, no docker:// image, no tag.
     for (const { uses } of job.steps)
       if (uses !== undefined)
@@ -171,9 +203,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
 
     const steps = (action) =>
       job.steps.filter(({ uses }) => uses?.startsWith(`${action}@`));
-    expect(steps('actions/checkout')[0].with['persist-credentials']).toBe(
-      false,
-    );
+    expect(steps('actions/checkout')[0].with).toEqual(checkoutOptions);
     expect(steps('keroack/infra/.github/actions/images')).toHaveLength(1);
     expect(steps('keroack/infra/.github/actions/images')[0].uses).toBe(
       `keroack/infra/.github/actions/images@${infraPin()}`,
@@ -215,6 +245,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       'push',
       'workflow_dispatch',
     ]);
+    expect(workflow.on.push).toEqual({ branches: ['main'] });
     expect(workflow.permissions).toEqual({ contents: 'read' });
     expect(Object.keys(workflow.jobs).sort()).toEqual([
       'checks-arc',
@@ -233,11 +264,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       const checkout = job.steps.find(({ uses }) =>
         uses?.startsWith('actions/checkout@'),
       );
-      expect(checkout.with).toEqual({
-        'persist-credentials': false,
-        'fetch-depth': 0,
-        filter: 'blob:none',
-      });
+      expect(checkout.with).toEqual(checkoutOptions);
       const bake = job.steps.find(({ uses }) =>
         uses?.startsWith('keroack/infra/.github/actions/bake@'),
       );
@@ -245,13 +272,18 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       expect(bake.with).toEqual({ targets: '${{ inputs.targets }}' });
     }
 
-    expect(workflow.jobs['checks-arc']['runs-on']).toBe(
-      '${{ vars.KEROACK_CI_RUNNERS || vars.KEROACK_IMAGE_RUNNERS }}',
+    const arc = workflow.jobs['checks-arc'];
+    expect(arc['runs-on']).toBe(runner);
+    expect(arc.if).toContain("vars.KEROACK_ARC_ENABLED == 'true'");
+    expect(arc.container.image).toMatch(runnerImage);
+    const hosted = workflow.jobs['checks-hosted'];
+    expect(hosted['runs-on']).toBe('ubuntu-24.04');
+    expect(hosted.if).toContain(
+      "|| vars.ACT == 'true' && github.repository_id == ''",
     );
-    expect(workflow.jobs['checks-arc'].container.image).toMatch(
-      /^ghcr\.io\/actions\/actions-runner:2\.338\.2@sha256:[0-9a-f]{64}$/,
+    expect(hosted.steps.find(({ id }) => id === 'checkout').if).toBe(
+      "vars.ACT != 'true'",
     );
-    expect(workflow.jobs['checks-hosted']['runs-on']).toBe('ubuntu-24.04');
     expect(workflow.jobs.quality.name).toBe('Project checks');
     expect(workflow.jobs.quality.needs).toEqual([
       'checks-arc',

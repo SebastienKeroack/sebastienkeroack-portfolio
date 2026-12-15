@@ -1,12 +1,14 @@
 name: Build images
 
-# Infra owns this stub (its docs/consumer-contract.md). On the runner set the repository variable
-# KEROACK_IMAGE_RUNNERS names, Infra's images action, at the commit the gitlink records, builds
-# the declared image into an OCI archive; the run keeps it and its receipt for a day, and the
-# estate's publisher takes them from there. An admitted build may receive the cache-only robot.
-# The estate publisher holds the image-publisher credential. Local CI skips it.
+# Infra owns this stub (its docs/consumer-contract.md). When repository variable KEROACK_ARC_ENABLED
+# is 'true', Infra's images action, at the commit the gitlink records, builds the declared image on
+# the hardware-labeled ARC runner into an OCI archive; the run keeps it and its receipt for a day,
+# and the estate's publisher takes them from there. An admitted build may receive the cache-only
+# robot. The estate publisher holds the image-publisher credential. Local CI skips it.
 on:
-  push:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] checks out github.sha; guards main, repo, conclusion, head_sha
+    workflows: ["Quality"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -19,19 +21,30 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-images-${{ github.ref }}
+  group: >-
+    ${{ (github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA
+        && format('build-images-release-{0}', github.sha)) || format('build-images-{0}', github.ref) }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Build images
-    if: vars.ACT != 'true' && vars.KEROACK_IMAGE_RUNNERS != ''
-    runs-on: ${{ vars.KEROACK_IMAGE_RUNNERS }}
-    timeout-minutes: 45
+    if: >-
+      vars.ACT != 'true'
+      && vars.KEROACK_ARC_ENABLED == 'true'
+      && (github.event_name != 'workflow_run'
+          || (github.event.workflow_run.conclusion == 'success'
+              && github.event.workflow_run.head_branch == 'main'
+              && github.event.workflow_run.head_repository.full_name == github.repository
+              && github.event.workflow_run.head_sha == github.sha))
+    runs-on: ubuntu-24.04-2c-3g
+    timeout-minutes: >-
+      ${{ fromJSON((github.ref == 'refs/heads/main' && github.sha == vars.KEROACK_IMAGE_RELEASE_SHA
+          && vars.KEROACK_IMAGE_RELEASE_TIMEOUT_MINUTES) || vars.KEROACK_IMAGE_TIMEOUT_MINUTES || '45') }}
     container:
       # The runner image, whose Buildx is the images action's pin.
       image: >-
-        ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e50920100bbb547e39e883454d57f45ab8c31300
+        ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
     steps:
       - name: Check out repository
         id: checkout
@@ -39,9 +52,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - name: Build the declared images
         id: images
-        uses: keroack/infra/.github/actions/images@f8b1f0ebe82010311b48dc8206c0728c2a5d6880
+        uses: keroack/infra/.github/actions/images@156292aebc6045da9c5acc41d0e5fc959eb2759a
         with:
           verify-reproducibility: ${{ inputs.verify_reproducibility == true }}
       - name: Upload the image archive
