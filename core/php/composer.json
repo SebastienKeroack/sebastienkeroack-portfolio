@@ -18,7 +18,7 @@
   },
   "require-dev": {
     "squizlabs/php_codesniffer": "^4.0",
-    "pestphp/pest": "^5.3"
+    "pestphp/pest": "^5.4"
   },
   "autoload": {
     "psr-4": {

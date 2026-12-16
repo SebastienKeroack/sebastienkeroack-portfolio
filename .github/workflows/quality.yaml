@@ -29,7 +29,7 @@ jobs:
       vars.ACT != 'true' && (github.event.repository.private || github.ref == 'refs/heads/main')
       && vars.KEROACK_ARC_ENABLED == 'true'
     runs-on: ubuntu-24.04-2c-3g
-    timeout-minutes: 45
+    timeout-minutes: ${{ fromJSON(vars.KEROACK_QUALITY_TIMEOUT_MINUTES || '45') }}
     container:
       image: >-
         ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
@@ -43,7 +43,7 @@ jobs:
           filter: blob:none
       - name: Run Bake checks
         id: bake
-        uses: keroack/infra/.github/actions/bake@156292aebc6045da9c5acc41d0e5fc959eb2759a
+        uses: keroack/infra/.github/actions/bake@e6176aecf2e3937e8c5da3e41dfa5de07eaf0d08
         with:
           targets: ${{ inputs.targets }}
 
@@ -53,7 +53,7 @@ jobs:
       vars.ACT != 'true' && (!github.event.repository.private && github.ref != 'refs/heads/main')
       || vars.ACT == 'true' && github.repository_id == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: ${{ fromJSON(vars.KEROACK_QUALITY_TIMEOUT_MINUTES || '45') }}
     steps:
       - name: Check out repository
         id: checkout
@@ -66,7 +66,7 @@ jobs:
       - name: Run Bake checks
         if: vars.ACT != 'true' || hashFiles('.keroack/ci.json') != ''
         id: bake
-        uses: keroack/infra/.github/actions/bake@156292aebc6045da9c5acc41d0e5fc959eb2759a
+        uses: keroack/infra/.github/actions/bake@e6176aecf2e3937e8c5da3e41dfa5de07eaf0d08
         with:
           targets: ${{ inputs.targets }}
 
