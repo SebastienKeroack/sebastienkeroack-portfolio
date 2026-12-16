@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: ${{ fromJSON(vars.KEROACK_QUALITY_TIMEOUT_MINUTES || '45') }}
     container:
       image: >-
-        ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
+        ghcr.io/actions/actions-runner:2.339.1@sha256:c42d2486c3e48af611257202bf1616cceaa916d5b56d5a1c84a5a138d206e84f
     steps:
       - name: Check out repository
         id: checkout
@@ -43,7 +43,7 @@ jobs:
           filter: blob:none
       - name: Run Bake checks
         id: bake
-        uses: keroack/infra/.github/actions/bake@e6176aecf2e3937e8c5da3e41dfa5de07eaf0d08
+        uses: keroack/infra/.github/actions/bake@70c71d68a1ee022635dde858316c4fbf4c32f902
         with:
           targets: ${{ inputs.targets }}
 
@@ -66,7 +66,7 @@ jobs:
       - name: Run Bake checks
         if: vars.ACT != 'true' || hashFiles('.keroack/ci.json') != ''
         id: bake
-        uses: keroack/infra/.github/actions/bake@e6176aecf2e3937e8c5da3e41dfa5de07eaf0d08
+        uses: keroack/infra/.github/actions/bake@70c71d68a1ee022635dde858316c4fbf4c32f902
         with:
           targets: ${{ inputs.targets }}
 
