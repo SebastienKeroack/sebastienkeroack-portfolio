@@ -43,7 +43,7 @@ jobs:
           filter: blob:none
       - name: Run Bake checks
         id: bake
-        uses: keroack/infra/.github/actions/bake@70c71d68a1ee022635dde858316c4fbf4c32f902
+        uses: keroack/infra/.github/actions/bake@7b1eda222c95be55c491d69b08c2cdd81f710e23
         with:
           targets: ${{ inputs.targets }}
 
@@ -66,7 +66,7 @@ jobs:
       - name: Run Bake checks
         if: vars.ACT != 'true' || hashFiles('.keroack/ci.json') != ''
         id: bake
-        uses: keroack/infra/.github/actions/bake@70c71d68a1ee022635dde858316c4fbf4c32f902
+        uses: keroack/infra/.github/actions/bake@7b1eda222c95be55c491d69b08c2cdd81f710e23
         with:
           targets: ${{ inputs.targets }}
 

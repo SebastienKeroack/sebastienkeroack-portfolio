@@ -2,3 +2,4 @@
 schema = 1
 id = "sebastienkeroack-portfolio"
 name = "sebastienkeroack-portfolio"
+links = ["docker", "playwright", "web"]
