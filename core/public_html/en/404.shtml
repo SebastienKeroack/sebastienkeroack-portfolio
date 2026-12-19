@@ -15,7 +15,7 @@
     <meta name="description" content="Sorry, the page you are looking for could not be found! It's possible this page has been moved or never existed to begin with (404 error). Try checking the URL for errors then click your browser's refresh button.">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="strict-origin-when-cross-origin">
-    <meta name="robots" content="index, follow">
+    <meta name="robots" content="noindex, follow">
 
     <!-- Open Graph / Facebook -->
     <meta property="og:url" content="https://sebastienkeroack.com/en/404">

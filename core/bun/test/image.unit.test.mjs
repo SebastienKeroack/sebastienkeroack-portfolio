@@ -106,6 +106,38 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(Number(seconds?.[1])).toBeGreaterThan(60);
   });
 
+  test('hides the server version and configures security headers', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    const fastcgi = read('ci/lighttpd/fastcgi.conf');
+    expect(config).toMatch(/^server\.tag = ""$/m);
+    for (const header of [
+      'X-Content-Type-Options',
+      'Referrer-Policy',
+      'Permissions-Policy',
+      'X-Frame-Options',
+      'Content-Security-Policy',
+    ])
+      expect(config).toContain(`"${header}" =>`);
+    expect(fastcgi).toContain('"X-Frame-Options" => "SAMEORIGIN"');
+    expect(fastcgi).toContain('https://www.google.com/recaptcha/');
+  });
+
+  test('redirects index.html to its directory before stripping .html', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    const indexRule = config.indexOf('/index[.]html');
+    const htmlRule = config.indexOf('^([^?]+)[.]html');
+    expect(indexRule).toBeGreaterThan(-1);
+    expect(htmlRule).toBeGreaterThan(indexRule);
+  });
+
+  test('serves localized 404 pages without exposing /404 aliases as 200 OK', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    expect(config).not.toMatch(/["']\/(?:(?:en|fr)\/)?404["']\s*=>/);
+    expect(config).toContain('server.errorfile-prefix = var.site + "/"');
+    expect(config).toContain('server.errorfile-prefix = var.site + "/en/"');
+    expect(config).toContain('server.errorfile-prefix = var.site + "/fr/"');
+  });
+
   test('declares static and ci Bake targets with platforms owned by the descriptor', () => {
     expect(exists('.keroack/images.json')).toBe(true);
     const { bake_file } = JSON.parse(read('.keroack/images.json'));

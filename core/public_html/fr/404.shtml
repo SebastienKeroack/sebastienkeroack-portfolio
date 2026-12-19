@@ -15,7 +15,7 @@
     <meta name="description" content="Désolé, la page que vous recherchez est introuvable! Il est possible que cette page ait été déplacée ou n'ait jamais existé (erreur 404). Essayez de vérifier si l'URL contient des erreurs, puis cliquez sur le bouton d'actualisation de votre navigateur.">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="strict-origin-when-cross-origin">
-    <meta name="robots" content="index, follow">
+    <meta name="robots" content="noindex, follow">
 
     <!-- Open Graph / Facebook -->
     <meta property="og:url" content="https://sebastienkeroack.com/fr/404">

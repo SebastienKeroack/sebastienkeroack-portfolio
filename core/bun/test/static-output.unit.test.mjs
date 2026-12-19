@@ -65,6 +65,8 @@ function inspectHtml(html) {
   const headings = { h1: new Set(), h2: new Set() };
   const assets = new Set();
   let language = null;
+  let ogImage = null;
+  let robots = null;
   let contactForm = false;
   let contactDetails = false;
   let unresolvedInclude = false;
@@ -93,11 +95,15 @@ function inspectHtml(html) {
           )
         )
           reference = element.getAttribute('href');
+        else if (tag === 'meta' && element.getAttribute('name') === 'robots')
+          robots = element.getAttribute('content');
         else if (
           tag === 'meta' &&
           element.getAttribute('property') === 'og:image'
-        )
-          reference = element.getAttribute('content');
+        ) {
+          ogImage = element.getAttribute('content');
+          reference = ogImage;
+        }
         if (reference) assets.add(reference);
 
         if (tag === 'img' || tag === 'source') {
@@ -148,6 +154,8 @@ function inspectHtml(html) {
     contactForm,
     headings,
     language,
+    ogImage,
+    robots,
     tags,
     unresolvedInclude,
   };
@@ -294,6 +302,11 @@ describe('built static site output', () => {
             variants.sort((a, b) => a - b),
             name,
           ).toEqual(Object.keys(budgets).map(Number));
+        }
+
+        if (name === '404.html' || name.endsWith('/404.html')) {
+          expect(page.robots, name).toBe('noindex, follow');
+          expect(page.ogImage, name).toBeNull();
         }
 
         if (/\/(?:contact|cookies|404)\.html$/.test(name))

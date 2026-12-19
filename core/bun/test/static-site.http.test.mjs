@@ -18,6 +18,29 @@ const enError = [
   'Sorry, the page you are looking for could not be found!',
 ];
 const frError = [fr404, 'Désolé, la page que vous recherchez est introuvable!'];
+const staticCsp =
+  "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
+const contactCsp =
+  "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
+const contactSubmitCsp =
+  "default-src 'self'; style-src 'self'; img-src 'self'; frame-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
+
+function expectSecurityHeaders(
+  response,
+  label,
+  { frameOptions = 'DENY', csp = staticCsp } = {},
+) {
+  expect(response.headers.has('server'), label).toBe(false);
+  expect(response.headers.get('x-content-type-options'), label).toBe('nosniff');
+  expect(response.headers.get('referrer-policy'), label).toBe(
+    'strict-origin-when-cross-origin',
+  );
+  expect(response.headers.get('permissions-policy'), label).toBe(
+    'camera=(), geolocation=(), microphone=(), payment=(), usb=()',
+  );
+  expect(response.headers.get('x-frame-options'), label).toBe(frameOptions);
+  expect(response.headers.get('content-security-policy'), label).toBe(csp);
+}
 const assetTypes = {
   '.css': 'text/css',
   '.js': 'application/javascript',
@@ -94,6 +117,11 @@ const rows = [
   ['/fr/', 200, undefined, frAbout, [refresh]],
   ['/en/projects', 301, '/en/projects/'],
   ['/fr/contact', 301, '/fr/contact/'],
+  ['/index.html', 308, '/'],
+  ['/index.html?lang=en&ref=home', 308, '/?lang=en&ref=home'],
+  ['/en/index.html', 308, '/en/'],
+  ['/fr/index.html?ref=home', 308, '/fr/?ref=home'],
+  ['/en/projects/index.html', 308, '/en/projects/'],
   ['/en/about.html', 308, '/en/about'],
   ['/en/about.html?lang=en&ref=home', 308, '/en/about?lang=en&ref=home'],
   ['/fr/about.html', 308, '/fr/about'],
@@ -107,6 +135,10 @@ const rows = [
   ['/en/no-such-page', 404, null, enError, [refresh]],
   ['/fr/no-such-page', 404, null, frError],
   ['/no-such-page', 404, null, 'content="0; url=/en/404"'],
+  ['/404', 404, null, 'content="0; url=/en/404"'],
+  ['/404.html', 404, null, 'content="0; url=/en/404"'],
+  ['/en/404', 404, null, enError, [refresh]],
+  ['/fr/404', 404, null, frError],
   ['/en/404.html', 404, null, enError, [refresh]],
   ['/fr/404.html', 404, null, frError],
   ['/.htaccess', 403],
@@ -192,6 +224,7 @@ describe.skipIf(!base)('the static profile', () => {
         redirect: followed.has(path) ? 'follow' : 'manual',
       });
       expect(response.status).toBe(status);
+      expectSecurityHeaders(response, path);
       if (
         (status === 200 || status === 404) &&
         response.headers.get('content-type')?.startsWith('text/html')
@@ -202,6 +235,11 @@ describe.skipIf(!base)('the static profile', () => {
       if (location !== undefined)
         expect(response.headers.get('location')).toBe(location);
       const text = await response.text();
+      if (status === 404) {
+        expect(text, path).toContain('content="noindex, follow"');
+        expect(text, path).not.toContain('content="index, follow"');
+        expect(text, path).not.toContain('s.whc.ca');
+      }
       const [contains, heading] = [content].flat();
       if (contains) expect(text).toContain(contains);
       for (const absent of lacks) expect(text).not.toContain(absent);
@@ -378,6 +416,7 @@ describe.skipIf(!base)('the static profile', () => {
           redirect: 'manual',
         });
         expect(response.status, asset).toBe(200);
+        expectSecurityHeaders(response, asset);
         const cache = response.headers.get('cache-control');
         if (fixedIcons.has(asset)) {
           expect(cache, asset).toContain('no-cache');
@@ -421,6 +460,7 @@ describe.skipIf(!full)('the full contact profile', () => {
     test(`serves the configured form and canonical endpoint in ${lang}`, async () => {
       const page = await fetch(new URL(`/${lang}/contact/`, full));
       expect(page.status).toBe(200);
+      expectSecurityHeaders(page, `/${lang}/contact/`, { csp: contactCsp });
       const html = await page.text();
       expect(html).toContain('id="contact-form"');
       expect(html).toContain('value="verification"');
@@ -441,11 +481,16 @@ describe.skipIf(!full)('the full contact profile', () => {
           `/${lang}/contact/`,
         );
         expect(redirect.headers.has('x-powered-by'), method).toBe(false);
+        expectSecurityHeaders(redirect, `${method} ${endpoint.pathname}`);
         expect(await redirect.text(), method).toBe('');
       }
       const invalid = await fetch(endpoint, post);
       expect(invalid.status).toBe(200);
       expect(invalid.headers.has('x-powered-by')).toBe(false);
+      expectSecurityHeaders(invalid, `POST ${endpoint.pathname}`, {
+        frameOptions: 'SAMEORIGIN',
+        csp: contactSubmitCsp,
+      });
       expect(invalid.headers.get('cache-control')).toContain('no-store');
       expect(invalid.headers.get('cache-control')).toContain('no-transform');
       const result = await invalid.text();
