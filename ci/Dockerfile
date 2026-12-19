@@ -75,6 +75,7 @@ ARG RUN_TESTS=true
 COPY --from=bun-deps /workspace/node_modules /workspace/node_modules
 COPY --from=dev-deps /workspace/core/php/vendor /workspace/core/php/vendor
 COPY .gitignore bunfig.toml jsconfig.json package.json version.txt ./
+COPY ci/lighttpd ci/lighttpd
 COPY core/bun core/bun
 COPY core/php core/php
 COPY core/public_html core/public_html

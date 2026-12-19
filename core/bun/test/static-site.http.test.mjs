@@ -21,7 +21,7 @@ const frError = [fr404, 'Désolé, la page que vous recherchez est introuvable!'
 const staticCsp =
   "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
 const contactCsp =
-  "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
 const contactSubmitCsp =
   "default-src 'self'; style-src 'self'; img-src 'self'; frame-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
 
@@ -141,6 +141,15 @@ const rows = [
   ['/fr/404', 404, null, frError],
   ['/en/404.html', 404, null, enError, [refresh]],
   ['/fr/404.html', 404, null, frError],
+  ['/en/about/', 404, null, enError, [refresh]],
+  ['/en/about/nonexistent', 404, null, enError, [refresh]],
+  ['/fr/about/nonexistent', 404, null, frError],
+  ['/en/404.html/foo', 404, null, enError, [refresh]],
+  ['/404.html/foo', 404, null, 'content="0; url=/en/404"'],
+  ['/en/contact/contact.html/foo', 404, null, enError, [refresh]],
+  ['/healthz/foo', 404, null, 'content="0; url=/en/404"'],
+  ['/en/about/12345678.min.js', 404, null, enError, [refresh]],
+  ['/en/projects/projects.html/12345678.min.js', 404, null, enError, [refresh]],
   ['/.htaccess', 403],
   ['/en/.htaccess', 403],
   ['/.git/config', 403],
@@ -209,12 +218,20 @@ describe.skipIf(!base)('the static profile', () => {
   });
 
   test('keeps localized missing assets out of the immutable cache', async () => {
-    const response = await fetch(new URL('/fr/ffffffff.webp', base));
-    expect(response.status).toBe(404);
-    expect(response.headers.get('cache-control') ?? '').not.toContain(
-      'immutable',
-    );
-    expect(await response.text()).toContain(fr404);
+    for (const path of [
+      '/fr/ffffffff.webp',
+      '/en/about/12345678.min.js',
+      '/en/projects/projects.html/12345678.min.js',
+    ]) {
+      const response = await fetch(new URL(path, base));
+      expect(response.status, path).toBe(404);
+      const cache = response.headers.get('cache-control') ?? '';
+      expect(cache, path).not.toContain('immutable');
+      expect(cache, path).toContain('no-transform');
+      expect(await response.text(), path).toContain(
+        path.startsWith('/fr/') ? fr404 : en404,
+      );
+    }
   });
 
   for (const [path, status, location, content, lacks = [], init] of rows)
@@ -496,6 +513,31 @@ describe.skipIf(!full)('the full contact profile', () => {
       const result = await invalid.text();
       expect(result).toMatch(/data-value=['"]false['"]/);
       expect(result).toContain(feedback);
+
+      const sameOrigin = await fetch(endpoint, {
+        ...post,
+        headers: {
+          origin: new URL(full).origin,
+          'sec-fetch-site': 'same-origin',
+        },
+      });
+      expect(sameOrigin.status).toBe(200);
+      expect(await sameOrigin.text()).toContain(feedback);
+
+      for (const headers of [
+        { origin: 'https://evil.example' },
+        { origin: 'null' },
+        { 'sec-fetch-site': 'cross-site' },
+      ]) {
+        const blocked = await fetch(endpoint, { ...post, headers });
+        expect(blocked.status, JSON.stringify(headers)).toBe(403);
+        const blockedBody = await blocked.text();
+        expect(blockedBody, JSON.stringify(headers)).toMatch(
+          /data-value=['"]false['"]/,
+        );
+        expect(blockedBody, JSON.stringify(headers)).not.toContain(feedback);
+      }
+
       const styles = [...result.matchAll(/href="([^"]+\.min\.css)"/g)];
       expect(styles).toHaveLength(2);
       for (const [, href] of styles) {

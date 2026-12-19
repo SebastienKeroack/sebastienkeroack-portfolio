@@ -36,9 +36,14 @@ final class Contact {
       'email' => [null, PHPMailer::validateAddress(...)],
       'tel' => [
         '',
-        static fn(string $x): bool => preg_match('/^[0-9 .+\-()]*$/', $x) === 1,
+        static fn(string $x): bool => preg_match('/\A[0-9 .+\-()]*\z/', $x) ===
+          1,
       ],
-      'subject' => [null, static fn(string $value): bool => $value !== ''],
+      'subject' => [
+        null,
+        static fn(string $value): bool => trim($value) !== '' &&
+          preg_match('/[\r\n]/', $value) !== 1,
+      ],
     ];
     foreach ($fields as $key => [$default, $valid]) {
       $this->add(
@@ -47,7 +52,6 @@ final class Contact {
         static function (string $value) use ($valid): ?string {
           // UTF-8 byte length bounds the UTF-16 length used by HTML maxlength.
           $limit = 255;
-          $value = strip_tags($value);
           if (strlen($value) > $limit) {
             $prefix = mb_substr($value, 0, $limit, 'UTF-8');
             $utf16 = mb_convert_encoding($prefix, 'UTF-16LE', 'UTF-8');
@@ -65,12 +69,64 @@ final class Contact {
     $this->add(
       'message',
       'invalid_message',
-      static function (string $value): ?string {
-        $message = strip_tags($value);
-        return $message === '' ? null : $message;
-      },
+      static fn(string $value): ?string => trim($value) === '' ? null : $value,
       maxBytes: 16 * 1024,
     );
+  }
+
+  /** @param array<string, mixed> $server */
+  public static function isSameOriginRequest(array $server): bool {
+    $fetchSite = $server['HTTP_SEC_FETCH_SITE'] ?? null;
+    if (
+      is_string($fetchSite) &&
+      $fetchSite !== '' &&
+      strtolower(trim($fetchSite)) !== 'same-origin'
+    ) {
+      return false;
+    }
+
+    $origin = $server['HTTP_ORIGIN'] ?? null;
+    if (!is_string($origin) || $origin === '') {
+      return true;
+    }
+
+    $originPattern =
+      '/\A(https?):\/\/(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?\z/i';
+    if (preg_match($originPattern, trim($origin), $originMatch) !== 1) {
+      return false;
+    }
+
+    $scheme = strtolower($originMatch[1]);
+    $https = $server['HTTPS'] ?? '';
+    $proto = $server['HTTP_X_FORWARDED_PROTO'] ?? '';
+    $isHttps =
+      (is_string($https) && $https !== '' && strtolower($https) !== 'off') ||
+      (is_string($proto) && strtolower(trim($proto)) === 'https');
+    if ($isHttps && $scheme !== 'https') {
+      return false;
+    }
+
+    $hostHeader = $server['HTTP_HOST'] ?? null;
+    $hostPattern = '/\A(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?\z/';
+    if (
+      !is_string($hostHeader) ||
+      preg_match($hostPattern, trim($hostHeader), $hostMatch) !== 1
+    ) {
+      return false;
+    }
+
+    $defaultPort = $scheme === 'https' ? '443' : '80';
+    $originPort = $originMatch[3] ?? '';
+    $hostPort = $hostMatch[2] ?? '';
+    if ($originPort === $defaultPort) {
+      $originPort = '';
+    }
+    if ($hostPort === $defaultPort) {
+      $hostPort = '';
+    }
+
+    return strtolower($originMatch[2]) === strtolower($hostMatch[1]) &&
+      $originPort === $hostPort;
   }
 
   /** @param callable(string): ?string $parse */

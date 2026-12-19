@@ -64,6 +64,15 @@ function inspectHtml(html) {
   const tags = new Set();
   const headings = { h1: new Set(), h2: new Set() };
   const assets = new Set();
+  const alternates = new Map();
+  const unnamedLinks = [];
+  let userlangId = null;
+  const userlangLabels = new Map();
+  let inUserlangLabel = false;
+  let userlangSpanLang = null;
+  let navToggleLabel = null;
+  let hasAppleTouchIcon = false;
+  let hasAnySizeIcon = false;
   let language = null;
   let ogImage = null;
   let robots = null;
@@ -73,6 +82,8 @@ function inspectHtml(html) {
   let headingTag = null;
   let headingText = '';
   let moduleText = '';
+  let linkStack = [];
+  let hiddenSvgDepth = 0;
 
   const rewriter = new globalThis.HTMLRewriter()
     .on('*', {
@@ -84,6 +95,57 @@ function inspectHtml(html) {
           contactForm = true;
         if (element.getAttribute('id') === 'contact-details')
           contactDetails = true;
+        if (tag === 'select' && element.getAttribute('name') === 'userlang')
+          userlangId = element.getAttribute('id');
+        if (tag === 'label' && element.getAttribute('for') === 'userlang') {
+          inUserlangLabel = true;
+          element.onEndTag(() => {
+            inUserlangLabel = false;
+          });
+        }
+        if (inUserlangLabel && tag === 'span' && element.getAttribute('lang')) {
+          const spanLang = element.getAttribute('lang');
+          userlangSpanLang = spanLang;
+          userlangLabels.set(spanLang, '');
+          element.onEndTag(() => {
+            userlangSpanLang = null;
+          });
+        }
+        if (
+          tag === 'input' &&
+          element.getAttribute('id') === 'header-nav-state'
+        )
+          navToggleLabel = element.getAttribute('aria-label');
+        if (tag === 'link') {
+          const rel = element.getAttribute('rel');
+          if (rel === 'alternate' && element.getAttribute('hreflang'))
+            alternates.set(
+              element.getAttribute('hreflang'),
+              element.getAttribute('href'),
+            );
+          if (rel === 'apple-touch-icon') hasAppleTouchIcon = true;
+          if (rel === 'icon' && element.getAttribute('sizes') === 'any')
+            hasAnySizeIcon = true;
+        }
+        if (tag === 'svg' && element.getAttribute('aria-hidden') === 'true') {
+          hiddenSvgDepth++;
+          element.onEndTag(() => {
+            hiddenSvgDepth--;
+          });
+        }
+        if (tag === 'a') {
+          const current = {
+            href: element.getAttribute('href'),
+            label: element.getAttribute('aria-label')?.trim() ?? '',
+            text: '',
+          };
+          linkStack.push(current);
+          element.onEndTag(() => {
+            const finished = linkStack.pop();
+            if (!finished.label && !finished.text.trim())
+              unnamedLinks.push(finished.href);
+          });
+        }
 
         let reference = null;
         if (tag === 'img' || tag === 'script')
@@ -110,6 +172,15 @@ function inspectHtml(html) {
           const srcset = element.getAttribute('srcset');
           if (srcset) for (const url of srcsetUrls(srcset)) assets.add(url);
         }
+      },
+      text(chunk) {
+        if (linkStack.length > 0 && hiddenSvgDepth === 0)
+          linkStack[linkStack.length - 1].text += chunk.text;
+        if (userlangSpanLang)
+          userlangLabels.set(
+            userlangSpanLang,
+            userlangLabels.get(userlangSpanLang) + chunk.text,
+          );
       },
     })
     .on('h1, h2', {
@@ -149,15 +220,22 @@ function inspectHtml(html) {
 
   rewriter.transform(html);
   return {
+    alternates,
     assets,
     contactDetails,
     contactForm,
+    hasAnySizeIcon,
+    hasAppleTouchIcon,
     headings,
     language,
+    navToggleLabel,
     ogImage,
     robots,
     tags,
+    unnamedLinks,
     unresolvedInclude,
+    userlangId,
+    userlangLabels,
   };
 }
 
@@ -231,8 +309,39 @@ describe('built static site output', () => {
         }
 
         expect(html.match(/rel="icon"/g), name).toHaveLength(1);
+        expect(page.hasAnySizeIcon, name).toBe(true);
+        expect(page.hasAppleTouchIcon, name).toBe(true);
+        expect(page.unnamedLinks, name).toEqual([]);
+
+        const hreflangRoutes = {
+          'index.html': ['about', 'about'],
+          'en/about.html': ['about', 'about'],
+          'fr/about.html': ['about', 'about'],
+          'en/experience/experience.html': ['experience/', 'experience/'],
+          'fr/experience/experience.html': ['experience/', 'experience/'],
+          'en/projects/projects.html': ['projects/', 'projects/'],
+          'fr/projects/projects.html': ['projects/', 'projects/'],
+          'en/contact/contact.html': ['contact/', 'contact/'],
+          'fr/contact/contact.html': ['contact/', 'contact/'],
+          'en/cookies/cookies.html': ['cookies/', 'cookies/'],
+          'fr/cookies/cookies.html': ['cookies/', 'cookies/'],
+        };
+        if (hreflangRoutes[name]) {
+          const [enPath, frPath] = hreflangRoutes[name];
+          expect(Object.fromEntries(page.alternates), name).toEqual({
+            en: `${siteOrigin}/en/${enPath}`,
+            fr: `${siteOrigin}/fr/${frPath}`,
+            'x-default': `${siteOrigin}/en/${enPath}`,
+          });
+        }
+
         if (heading) {
           const [tag, expectedText] = heading;
+          expect(page.userlangId, name).toBe('userlang');
+          expect(page.userlangLabels.get(lang)?.trim(), name).toBe(
+            lang === 'fr' ? 'Langue' : 'Language',
+          );
+          expect(page.navToggleLabel?.trim(), name).toBeTruthy();
           expect(html, name).toContain(`href="/${lang}/cookies/"`);
           expect(html, name).toContain('id="cookie-choices"');
           expect(html, name).not.toContain('value="verification"');
@@ -317,6 +426,12 @@ describe('built static site output', () => {
           expect(page.contactDetails, name).toBe(true);
         }
       }
+
+      const mainCss = manifest.assets['/assets/styles/main.css'];
+      const css = await Bun.file(join(site, mainCss)).text();
+      expect(css).toContain('clip-path:inset(50%)');
+      expect(css).toContain('#header-nav-state:focus-visible');
+      expect(css).toContain('label[for=userlang]');
     } finally {
       await rm(work, { recursive: true, force: true });
     }

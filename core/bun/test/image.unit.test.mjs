@@ -45,11 +45,76 @@ const infraPin = () =>
     .stdout.toString()
     .trim();
 
+describe('the Lighttpd configuration', () => {
+  test('listens on both IPv4 and IPv6 on port 8080', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    expect(config).toMatch(/^server\.port = 8080$/m);
+    expect(config).toMatch(
+      /^\$SERVER\["socket"\] == "\[::\]:" \+ server\.port/m,
+    );
+  });
+
+  test('keeps idle connections open past the gateway’s 60-second timeout', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    const seconds = config.match(/^server\.max-keep-alive-idle\s*=\s*(\d+)$/m);
+    expect(Number(seconds?.[1])).toBeGreaterThan(60);
+  });
+
+  test('hides the server version and configures security headers', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    const fastcgi = read('ci/lighttpd/fastcgi.conf');
+    expect(config).toMatch(/^server\.tag = ""$/m);
+    for (const header of [
+      'X-Content-Type-Options',
+      'Referrer-Policy',
+      'Permissions-Policy',
+      'X-Frame-Options',
+      'Content-Security-Policy',
+    ])
+      expect(config).toContain(`"${header}" =>`);
+    expect(fastcgi).toContain('"X-Frame-Options" => "SAMEORIGIN"');
+    expect(fastcgi).toContain('https://www.google.com/recaptcha/');
+    const connectSrc = fastcgi.match(/connect-src ([^;"]+)/)?.[1] ?? '';
+    expect(connectSrc).toContain('https://www.google.com/recaptcha/');
+    expect(connectSrc).toContain('https://recaptcha.google.com/recaptcha/');
+  });
+
+  test('redirects index.html to its directory before stripping .html', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    const indexRule = config.indexOf('/index[.]html');
+    const htmlRule = config.indexOf('^([^?]+)[.]html');
+    expect(indexRule).toBeGreaterThan(-1);
+    expect(htmlRule).toBeGreaterThan(indexRule);
+  });
+
+  test('serves localized 404 pages without exposing /404 aliases as 200 OK', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    expect(config).not.toMatch(/["']\/(?:(?:en|fr)\/)?404["']\s*=>/);
+    expect(config).toContain('server.errorfile-prefix = var.site + "/"');
+    expect(config).toContain('server.errorfile-prefix = var.site + "/en/"');
+    expect(config).toContain('server.errorfile-prefix = var.site + "/fr/"');
+  });
+
+  test('scopes /about aliases, rejects static PATH_INFO, and anchors immutable caching under /assets/', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    expect(config).toMatch(
+      /\$HTTP\["url"\] =~ "\^\/\(\?:en\|fr\)\/about\$"\s*\{\s*alias\.url = \(/,
+    );
+    expect(config).not.toMatch(/^alias\.url = \(/m);
+    expect(config).toContain('404[.]html(?:$|/)');
+    expect(config).toContain('/healthz/[^?]*');
+    expect(config).toMatch(/\[\.\]\(\?:html\|php\|/);
+    expect(config).toMatch(
+      /\$HTTP\["url"\] =~ "\(\?i\)\^\/assets\/.*immutable"/s,
+    );
+  });
+});
+
 // The Docker build omits source-control metadata and the recipe itself.
 describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
   const runner = 'ubuntu-24.04-2c-3g';
   const runnerImage =
-    /^ghcr\.io\/actions\/actions-runner:2\.339\.0@sha256:[0-9a-f]{64}$/;
+    /^ghcr\.io\/actions\/actions-runner:2\.339\.1@sha256:[0-9a-f]{64}$/;
   const checkoutOptions = {
     'persist-credentials': false,
     'fetch-depth': 0,
@@ -90,52 +155,6 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(image.build_paths).toContain(dockerfile);
     expect(image.build_paths).not.toContain('.keroack/images.json');
     expect(image.build_paths).not.toContain(descriptor.bake_file);
-  });
-
-  test('listens on both IPv4 and IPv6 on port 8080', () => {
-    const config = read('ci/lighttpd/lighttpd.conf');
-    expect(config).toMatch(/^server\.port = 8080$/m);
-    expect(config).toMatch(
-      /^\$SERVER\["socket"\] == "\[::\]:" \+ server\.port/m,
-    );
-  });
-
-  test('keeps idle connections open past the gateway’s 60-second timeout', () => {
-    const config = read('ci/lighttpd/lighttpd.conf');
-    const seconds = config.match(/^server\.max-keep-alive-idle\s*=\s*(\d+)$/m);
-    expect(Number(seconds?.[1])).toBeGreaterThan(60);
-  });
-
-  test('hides the server version and configures security headers', () => {
-    const config = read('ci/lighttpd/lighttpd.conf');
-    const fastcgi = read('ci/lighttpd/fastcgi.conf');
-    expect(config).toMatch(/^server\.tag = ""$/m);
-    for (const header of [
-      'X-Content-Type-Options',
-      'Referrer-Policy',
-      'Permissions-Policy',
-      'X-Frame-Options',
-      'Content-Security-Policy',
-    ])
-      expect(config).toContain(`"${header}" =>`);
-    expect(fastcgi).toContain('"X-Frame-Options" => "SAMEORIGIN"');
-    expect(fastcgi).toContain('https://www.google.com/recaptcha/');
-  });
-
-  test('redirects index.html to its directory before stripping .html', () => {
-    const config = read('ci/lighttpd/lighttpd.conf');
-    const indexRule = config.indexOf('/index[.]html');
-    const htmlRule = config.indexOf('^([^?]+)[.]html');
-    expect(indexRule).toBeGreaterThan(-1);
-    expect(htmlRule).toBeGreaterThan(indexRule);
-  });
-
-  test('serves localized 404 pages without exposing /404 aliases as 200 OK', () => {
-    const config = read('ci/lighttpd/lighttpd.conf');
-    expect(config).not.toMatch(/["']\/(?:(?:en|fr)\/)?404["']\s*=>/);
-    expect(config).toContain('server.errorfile-prefix = var.site + "/"');
-    expect(config).toContain('server.errorfile-prefix = var.site + "/en/"');
-    expect(config).toContain('server.errorfile-prefix = var.site + "/fr/"');
   });
 
   test('declares static and ci Bake targets with platforms owned by the descriptor', () => {
@@ -193,7 +212,12 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(ci.checks.ci.cache_source).toBe('static');
     expect(Object.keys(images.images)).toContain(ci.checks.ci.cache_source);
     expect(ci.checks.ci.paths.length).toBeGreaterThan(0);
+    expect(ci.checks.ci.paths).toContain('ci/lighttpd');
     expect(ci.checks.ci.paths.filter((path) => !exists(path))).toEqual([]);
+    const buildStage = read('ci/Dockerfile')
+      .split(/^FROM /m)
+      .find((stage) => /^\S+ AS build$/m.test(stage));
+    expect(buildStage).toContain('COPY ci/lighttpd ci/lighttpd');
   });
 
   test("runs image builds through Infra's pinned images action on admitted runners", () => {

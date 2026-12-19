@@ -12,9 +12,10 @@ beforeEach(function () {
   CaptchaStub::$options = [];
   CaptchaStub::$url = '';
   CaptchaStub::$status = 200;
-  CaptchaStub::$response = '{"success":true}';
+  CaptchaStub::$response = '{"success":true,"hostname":"sebastienkeroack.com"}';
   $this->post = $_POST;
   $this->environment = $_ENV;
+  $this->server = $_SERVER;
   $_POST = [
     'g-recaptcha-response' => 'fixture+response',
     'name' => 'Fixture',
@@ -22,12 +23,17 @@ beforeEach(function () {
     'subject' => 'Fixture',
     'message' => 'Fixture',
   ];
-  $_ENV = ['RECAPTCHA_SECRET_KEY' => 'fixture+secret'];
+  $_ENV = [
+    'RECAPTCHA_SECRET_KEY' => 'fixture+secret',
+    'RECAPTCHA_ALLOWED_HOSTNAMES' => 'sebastienkeroack.com',
+  ];
+  $_SERVER['HTTP_HOST'] = 'sebastienkeroack.com';
 });
 
 afterEach(function () {
   $_POST = $this->post;
   $_ENV = $this->environment;
+  $_SERVER = $this->server;
   Lang::clear();
 });
 
@@ -65,9 +71,49 @@ it(
   [200, 'invalid JSON'],
   [200, '{"fixture-secret":"raw details"}'],
   [200, '{"success":"true"}'],
-  [503, '{"success":true}'],
-  [200, '{"success":true,"error-codes":["Over free quota."]}'],
+  [503, '{"success":true,"hostname":"sebastienkeroack.com"}'],
+  [
+    200,
+    '{"success":true,"hostname":"sebastienkeroack.com","error-codes":["Over free quota."]}',
+  ],
+  [200, '{"success":true}'],
+  [200, '{"success":true,"hostname":123}'],
+  [200, '{"success":true,"hostname":"evil.example"}'],
 ]);
+
+it(
+  'validates the verified hostname against the allowlist or request host and fails closed',
+  function () {
+    $_ENV['RECAPTCHA_ALLOWED_HOSTNAMES'] =
+      ' dev.sebastienkeroack.com , SebastienKeroack.com ';
+    CaptchaStub::$response =
+      '{"success":true,"hostname":"DEV.sebastienkeroack.com"}';
+    expect(ReCAPTCHAV2::verify('fixture+response'))->toBeTrue();
+
+    // Explicit allowlist overrides an attacker-supplied HTTP_HOST.
+    $_SERVER['HTTP_HOST'] = 'evil.example';
+    CaptchaStub::$response = '{"success":true,"hostname":"evil.example"}';
+    expect(ReCAPTCHAV2::verify('fixture+response'))->toBeFalse();
+
+    // Without RECAPTCHA_ALLOWED_HOSTNAMES, fall back to normalized HTTP_HOST.
+    unset($_ENV['RECAPTCHA_ALLOWED_HOSTNAMES']);
+    $_SERVER['HTTP_HOST'] = 'SebastienKeroack.com:8080';
+    CaptchaStub::$response =
+      '{"success":true,"hostname":"sebastienkeroack.com"}';
+    expect(ReCAPTCHAV2::verify('fixture+response'))->toBeTrue();
+
+    CaptchaStub::$response = '{"success":true,"hostname":"other.example"}';
+    expect(ReCAPTCHAV2::verify('fixture+response'))->toBeFalse();
+
+    // Without allowlist or valid HTTP_HOST, fail closed before contacting Google.
+    unset($_SERVER['HTTP_HOST']);
+    CaptchaStub::$url = '';
+    CaptchaStub::$response =
+      '{"success":true,"hostname":"sebastienkeroack.com"}';
+    expect(ReCAPTCHAV2::verify('fixture+response'))->toBeFalse();
+    expect(CaptchaStub::$url)->toBe('');
+  },
+);
 
 it(
   'rejects missing verification configuration before making a request',

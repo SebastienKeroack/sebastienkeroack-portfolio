@@ -9,7 +9,8 @@
     <link rel="canonical" href="https://sebastienkeroack.com/en/cookies/">
     <link rel="alternate" hreflang="en" href="https://sebastienkeroack.com/en/cookies/">
     <link rel="alternate" hreflang="fr" href="https://sebastienkeroack.com/fr/cookies/">
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="alternate" hreflang="x-default" href="https://sebastienkeroack.com/en/cookies/">
+    <!--#include virtual="/_icons.html"-->
     <!--#include virtual="/_theme-quick-init.html"-->
     <link rel="stylesheet" href="/assets/styles/main.css">
   </head>

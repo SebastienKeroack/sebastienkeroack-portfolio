@@ -24,6 +24,15 @@ footer {
     }
 
     /* Language */
+    > label[for='userlang'] {
+      clip-path: inset(50%);
+      height: 1px;
+      overflow: hidden;
+      position: absolute;
+      white-space: nowrap;
+      width: 1px;
+    }
+
     > select {
       background-color: var(--bg-color-03);
       border-radius: 4px;
@@ -47,6 +56,11 @@ footer {
     flex-direction: row;
     justify-content: space-between;
   }
+}
+
+html:lang(en) footer label[for='userlang'] [lang='fr'],
+html:lang(fr) footer label[for='userlang'] [lang='en'] {
+  display: none;
 }
 
 @media print {

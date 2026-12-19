@@ -155,6 +155,148 @@ describe('contact inputs', function () {
     expect($form->anyError())->toBeTrue();
     expect($form->toHTML())->toContain(Lang::get('invalid_subject'));
   });
+
+  it('rejects telephone numbers containing newlines', function (string $tel) {
+    $_POST['tel'] = $tel;
+    $form = new Contact();
+    expect($form->anyError())->toBeTrue();
+    expect($form->toHTML())->toContain(Lang::get('invalid_tel'));
+  })->with(["555-1234\n", "555\n1234", "555-1234\r\n"]);
+
+  it('rejects blank or multiline subjects', function (string $subject) {
+    $_POST['subject'] = $subject;
+    $form = new Contact();
+    expect($form->anyError())->toBeTrue();
+    expect($form->toHTML())->toContain(Lang::get('invalid_subject'));
+  })->with(['   ', "\t", "\r\n", "Hello\r\nBcc: evil@example.test", "A\nB"]);
+
+  it(
+    'preserves angle-bracket text in plain-text fields without echoing it in HTML',
+    function () {
+      $_POST['subject'] = 'C++ <vector> & <string>';
+      $_POST['message'] = 'Use std::vector<int> and <script>alert(1)</script>';
+      $form = new Contact();
+      expect($form->anyError())->toBeFalse();
+      expect($form->subject)->toBe('C++ <vector> & <string>');
+      expect($form->message)->toBe(
+        'Use std::vector<int> and <script>alert(1)</script>',
+      );
+      expect($form->toHTML())
+        ->not->toContain('<vector>')
+        ->not->toContain('<script>');
+    },
+  );
+});
+
+describe('same-origin request guard', function () {
+  it('allows same-origin browser requests and headerless form tests', function (
+    array $server,
+  ) {
+    expect(Contact::isSameOriginRequest($server))->toBeTrue();
+  })->with([
+    'same-origin https behind proxy' => [
+      [
+        'HTTP_HOST' => 'sebastienkeroack.com',
+        'HTTP_ORIGIN' => 'https://sebastienkeroack.com',
+        'HTTP_SEC_FETCH_SITE' => 'same-origin',
+      ],
+    ],
+    'same-origin default https port' => [
+      [
+        'HTTP_HOST' => 'sebastienkeroack.com:443',
+        'HTTP_ORIGIN' => 'https://sebastienkeroack.com',
+        'HTTP_SEC_FETCH_SITE' => 'same-origin',
+      ],
+    ],
+    'same-origin localhost custom port' => [
+      [
+        'HTTP_HOST' => '127.0.0.1:18271',
+        'HTTP_ORIGIN' => 'http://127.0.0.1:18271',
+        'HTTP_SEC_FETCH_SITE' => 'same-origin',
+      ],
+    ],
+    'same-origin ipv6' => [
+      [
+        'HTTP_HOST' => '[::1]:8080',
+        'HTTP_ORIGIN' => 'http://[::1]:8080',
+        'HTTP_SEC_FETCH_SITE' => 'same-origin',
+      ],
+    ],
+    'headerless direct test request' => [
+      [
+        'HTTP_HOST' => '127.0.0.1:18271',
+      ],
+    ],
+  ]);
+
+  it('rejects cross-site or mismatched-origin requests', function (
+    array $server,
+  ) {
+    expect(Contact::isSameOriginRequest($server))->toBeFalse();
+  })->with([
+    'cross-site fetch metadata' => [
+      [
+        'HTTP_HOST' => 'sebastienkeroack.com',
+        'HTTP_SEC_FETCH_SITE' => 'cross-site',
+      ],
+    ],
+    'same-site different origin fetch metadata' => [
+      [
+        'HTTP_HOST' => 'sebastienkeroack.com',
+        'HTTP_SEC_FETCH_SITE' => 'same-site',
+      ],
+    ],
+    'mismatched origin host' => [
+      [
+        'HTTP_HOST' => 'sebastienkeroack.com',
+        'HTTP_ORIGIN' => 'https://evil.example',
+      ],
+    ],
+    'prefix-spoofed origin host' => [
+      [
+        'HTTP_HOST' => 'sebastienkeroack.com',
+        'HTTP_ORIGIN' => 'https://sebastienkeroack.com.evil.example',
+      ],
+    ],
+    'mismatched port' => [
+      [
+        'HTTP_HOST' => '127.0.0.1:18271',
+        'HTTP_ORIGIN' => 'http://127.0.0.1:9999',
+      ],
+    ],
+    'null origin' => [
+      [
+        'HTTP_HOST' => 'sebastienkeroack.com',
+        'HTTP_ORIGIN' => 'null',
+      ],
+    ],
+    'mismatched origin despite same-origin sec-fetch-site' => [
+      [
+        'HTTP_HOST' => 'sebastienkeroack.com',
+        'HTTP_ORIGIN' => 'https://evil.example',
+        'HTTP_SEC_FETCH_SITE' => 'same-origin',
+      ],
+    ],
+    'origin with missing host header' => [
+      [
+        'HTTP_ORIGIN' => 'https://sebastienkeroack.com',
+      ],
+    ],
+    'http origin on https request' => [
+      [
+        'HTTPS' => 'on',
+        'HTTP_HOST' => 'sebastienkeroack.com',
+        'HTTP_ORIGIN' => 'http://sebastienkeroack.com',
+        'HTTP_SEC_FETCH_SITE' => 'same-origin',
+      ],
+    ],
+    'origin containing path or userinfo' => [
+      [
+        'HTTP_HOST' => 'sebastienkeroack.com',
+        'HTTP_ORIGIN' => 'https://user@sebastienkeroack.com',
+      ],
+    ],
+  ]);
 });
 
 it(

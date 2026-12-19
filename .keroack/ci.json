@@ -10,6 +10,7 @@
         "bunfig.toml",
         "ci/Dockerfile",
         "ci/Dockerfile.dockerignore",
+        "ci/lighttpd",
         "core",
         "jsconfig.json",
         "package.json",

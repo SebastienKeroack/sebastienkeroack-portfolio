@@ -11,4 +11,4 @@ dev = ["pre-commit>=4.6.2"]
 package = false
 
 [tool.codespell]
-ignore-regex = '\b(?:adresse|Allo|appareil|[Mm]esure|[Pp]rojets?|PROJETS|responsable|reste|valide)\b|\bfilp(?=/whoops|\.github\.io|")|"stucture",'
+ignore-regex = '\b(?:adresse|Allo|appareil|candidats|[Mm]esure|pris|[Pp]rojets?|PROJETS|responsable|reste|transforme|valide)\b|\bfilp(?=/whoops|\.github\.io|")|"stucture",'

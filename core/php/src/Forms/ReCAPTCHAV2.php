@@ -7,7 +7,8 @@ namespace SKPortfolio\Forms;
 final class ReCAPTCHAV2 {
   public static function verify(#[\SensitiveParameter] string $token): bool {
     $secret = $_ENV['RECAPTCHA_SECRET_KEY'] ?? '';
-    if ($secret === '') {
+    $allowedHosts = self::allowedHostnames();
+    if ($secret === '' || $allowedHosts === []) {
       return false;
     }
 
@@ -40,9 +41,53 @@ final class ReCAPTCHAV2 {
 
     $result = json_decode($body, associative: true, depth: 16);
     // SiteVerify can report success alongside a quota error.
-    return is_array($result) &&
-      ($result['success'] ?? null) === true &&
-      (!array_key_exists('error-codes', $result) ||
-        $result['error-codes'] === []);
+    if (
+      !is_array($result) ||
+      ($result['success'] ?? null) !== true ||
+      (array_key_exists('error-codes', $result) &&
+        $result['error-codes'] !== [])
+    ) {
+      return false;
+    }
+
+    $hostname = $result['hostname'] ?? null;
+    return is_string($hostname) &&
+      in_array(strtolower($hostname), $allowedHosts, true);
+  }
+
+  /** @return list<string> */
+  private static function allowedHostnames(): array {
+    $configured = $_ENV['RECAPTCHA_ALLOWED_HOSTNAMES'] ?? null;
+    if (is_string($configured) && trim($configured) !== '') {
+      $hosts = [];
+      foreach (explode(',', $configured) as $entry) {
+        $host = self::normalizeHostname($entry);
+        if ($host !== null) {
+          $hosts[] = $host;
+        }
+      }
+      return $hosts;
+    }
+
+    $requestHost = $_SERVER['HTTP_HOST'] ?? null;
+    if (!is_string($requestHost)) {
+      return [];
+    }
+    $host = self::normalizeHostname($requestHost);
+    return $host === null ? [] : [$host];
+  }
+
+  private static function normalizeHostname(string $value): ?string {
+    $trimmed = trim($value);
+    if (
+      preg_match(
+        '/\A(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(?::\d{1,5})?\z/',
+        $trimmed,
+        $match,
+      ) !== 1
+    ) {
+      return null;
+    }
+    return strtolower(trim($match[1], '[]'));
   }
 }
