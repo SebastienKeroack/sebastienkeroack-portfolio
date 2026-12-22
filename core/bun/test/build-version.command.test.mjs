@@ -74,6 +74,32 @@ test('records the release and source revision without rewriting the inputs', asy
     await build(`2.3.4-rc.1+${oid}`, 'abc1234');
     await Bun.write(join(root, 'core/public_html/new.html'), '<p>New</p>');
     await build(`2.3.4-rc.1+${oid}.dirty`);
+
+    const custom = Bun.spawnSync(
+      [
+        process.execPath,
+        join(root, 'core/bun/src/build.mjs'),
+        'static',
+        'build/static',
+      ],
+      { cwd: scratch, env },
+    );
+    expect(custom.exitCode, custom.stderr.toString()).toBe(0);
+    expect(
+      await Bun.file(
+        join(root, 'build/static/public_html/index.html'),
+      ).exists(),
+    ).toBe(true);
+    expect(
+      await Bun.file(
+        join(root, 'build/static/compressed/precompressed.conf'),
+      ).exists(),
+    ).toBe(true);
+    expect(
+      await Bun.file(
+        join(root, 'build/static/bun/public_html.manifest.json'),
+      ).exists(),
+    ).toBe(true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

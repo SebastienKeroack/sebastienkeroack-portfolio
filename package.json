@@ -20,12 +20,8 @@
     "ssi"
   ],
   "devDependencies": {
-    "@eslint/compat": "^2.1.1",
-    "@eslint/js": "^10.0.1",
     "@prettier/plugin-php": "^0.26.0",
-    "bun-types": "^1.4.5",
-    "eslint": "^10.17.0",
-    "globals": "^17.15.0",
+    "bun-types": "^1.5.0",
     "prettier": "^3.10.2",
     "stylelint": "^18.2.0",
     "stylelint-config-standard": "^41.1.0",
@@ -33,21 +29,21 @@
   },
   "scripts": {
     "build": "bun run core/bun/src/build.mjs",
-    "lint:eslint": "eslint --config core/bun/eslint.config.js .",
-    "format": "bun fmt --config core/bun/.prettierrc.yaml --ignore-path core/bun/.prettierignore",
+    "lint:bun": "bun lint",
+    "format": "bun fmt",
     "lint:prettier": "bun run format --check",
     "lint:phpcs": "php core/php/vendor/bin/phpcs --standard=core/php/phpcs.xml",
     "lint:stylelint": "stylelint --config core/bun/.stylelintrc.yaml --ignore-path .gitignore core/public_html/**/*.css",
     "lint:html-validator": "java -Xmx128m -jar node_modules/vnu-jar/build/dist/vnu.jar --skip-non-html --errors-only build/public_html",
-    "lint:all": "bun run --parallel --no-exit-on-error lint:eslint lint:prettier lint:phpcs lint:stylelint",
-    "fix:eslint": "bun run lint:eslint --fix",
+    "lint:all": "bun run --parallel --no-exit-on-error lint:bun lint:prettier lint:phpcs lint:stylelint",
+    "fix:bun": "bun lint --fix",
     "fix:prettier": "bun run format",
     "fix:phpcs": "php core/php/vendor/bin/phpcbf --standard=core/php/phpcs.xml",
     "fix:stylelint": "bun run lint:stylelint --fix",
-    "fix:all": "bun run --sequential --no-exit-on-error fix:eslint fix:prettier fix:phpcs fix:stylelint",
+    "fix:all": "bun run --sequential --no-exit-on-error fix:bun fix:prettier fix:phpcs fix:stylelint",
     "test:bun": "bun test",
     "test:php": "php core/php/vendor/bin/pest --configuration=core/php/phpunit.xml --colors=always --test-directory=test",
-    "test:all": "bun run --sequential --no-exit-on-error test:bun test:php"
+    "test:all": "bun run --parallel --no-exit-on-error test:bun test:php"
   },
   "license": "Apache-2.0"
 }

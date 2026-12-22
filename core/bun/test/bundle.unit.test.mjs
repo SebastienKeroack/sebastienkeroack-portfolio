@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from 'bun:test';
-import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { brotliDecompressSync } from 'node:zlib';
 import { bundle } from '../src/internal/bundle.mjs';
 
 const scratch = resolve(import.meta.dir, '../../../.cache/bundle-tests');
@@ -14,11 +15,16 @@ test.each(['directory', 'manifest', 'publisher'])(
     const out = join(work, 'build');
     const source = join(src, 'index.html');
     const page = join(out, 'public_html', 'index.html');
+    const compressedPage = join(out, 'compressed', 'br', 'index.html');
+    const compressedConf = join(out, 'compressed', 'precompressed.conf');
     const metadata = join(out, 'bun', 'public_html.manifest.json');
+    const previousHtml =
+      '<h1>Previous build</h1>' + '<p>Previous content repeated.</p>'.repeat(4);
     try {
-      await Bun.write(source, '<h1>Previous build</h1>');
+      await Bun.write(source, previousHtml);
       await bundle(src, out);
       const previous = await Bun.file(metadata).text();
+      const previousConf = await Bun.file(compressedConf).text();
       if (blocked === 'directory') {
         await rename(join(out, 'bun'), join(work, 'previous-metadata'));
         await Bun.write(join(out, 'bun'), 'Existing file');
@@ -32,9 +38,17 @@ test.each(['directory', 'manifest', 'publisher'])(
         );
       }
 
-      await Bun.write(source, '<h1>Unpublished build</h1>');
+      await Bun.write(
+        source,
+        '<h1>Unpublished build</h1>' +
+          '<p>Unpublished content repeated.</p>'.repeat(4),
+      );
       await expect(bundle(src, out)).rejects.toThrow();
-      expect(await Bun.file(page).text()).toBe('<h1>Previous build</h1>');
+      expect(await Bun.file(page).text()).toBe(previousHtml);
+      expect(
+        brotliDecompressSync(await Bun.file(compressedPage).bytes()).toString(),
+      ).toBe(previousHtml);
+      expect(await Bun.file(compressedConf).text()).toBe(previousConf);
       if (blocked === 'directory') {
         expect(await Bun.file(join(out, 'bun')).text()).toBe('Existing file');
       } else if (blocked === 'manifest') {
@@ -66,6 +80,9 @@ test('leaves no served site when the first manifest cannot be published', async 
     await expect(bundle(src, out)).rejects.toThrow();
     expect(
       await Bun.file(join(out, 'public_html', 'index.html')).exists(),
+    ).toBe(false);
+    expect(
+      await Bun.file(join(out, 'compressed', 'precompressed.conf')).exists(),
     ).toBe(false);
   } finally {
     await rm(work, { recursive: true, force: true });
@@ -290,6 +307,167 @@ test('publishes image candidates from img and source srcset attributes', async (
     expect(html).toContain(`media="print" srcset="${print}"`);
     expect(await Bun.file(join(site, large)).text()).toBe(paths[1]);
     expect(await Bun.file(join(site, print)).text()).toBe(paths[2]);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
+test('emits Brotli and gzip pre-compressed assets and sorted Lighttpd config', async () => {
+  await mkdir(scratch, { recursive: true });
+  const work = await mkdtemp(join(scratch, 'precompress-'));
+  const src = join(work, 'public_html');
+  const out = join(work, 'build');
+  const site = join(out, 'public_html');
+  const compressed = join(out, 'compressed');
+  const body =
+    '<p>Repeated compressible content for Brotli and gzip.</p>'.repeat(6);
+  try {
+    await Bun.write(
+      join(src, 'index.html'),
+      `<!doctype html><title>Root</title>${body}`,
+    );
+    await Bun.write(join(src, '404.shtml'), `<h1>Root 404</h1>${body}`);
+    await Bun.write(join(src, 'en', '404.shtml'), `<h1>EN 404</h1>${body}`);
+    await Bun.write(
+      join(src, 'en', 'about.shtml'),
+      '<link rel="stylesheet" href="/assets/styles/main.css">' +
+        '<script type="module" src="/assets/scripts/app.mjs"></script>' +
+        '<img src="/assets/images/photo.webp">' +
+        body,
+    );
+    await Bun.write(
+      join(src, 'en', 'projects', 'projects.shtml'),
+      `<h1>Projects</h1>${body}`,
+    );
+    await Bun.write(
+      join(src, 'assets', 'styles', 'main.css'),
+      '.icon { background-image: url("../images/sprite.svg"); }\n' +
+        '.card { margin: 1rem; padding: 1rem; display: block; }\n'.repeat(6),
+    );
+    await Bun.write(
+      join(src, 'assets', 'scripts', 'app.mjs'),
+      'export const greet = (name) => `Hello ${name}, welcome to the portfolio site!`;\n' +
+        'console.log(greet("visitor"), greet("guest"), greet("reader"));\n'.repeat(
+          4,
+        ),
+    );
+    await Bun.write(
+      join(src, 'assets', 'images', 'sprite.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg">' +
+        '<path d="M0 0h10v10H0z"/>'.repeat(10) +
+        '</svg>',
+    );
+    await Bun.write(
+      join(src, 'assets', 'images', 'photo.webp'),
+      'RIFF0000WEBP' + 'a'.repeat(200),
+    );
+    await Bun.write(
+      join(src, 'favicon.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg">' +
+        '<rect width="16" height="16"/>'.repeat(8) +
+        '</svg>',
+    );
+    await Bun.write(join(src, 'favicon-tiny.svg'), '<svg/>');
+
+    await bundle(src, out, { profile: 'static' });
+
+    const manifest = await Bun.file(
+      join(out, 'bun', 'public_html.manifest.json'),
+    ).json();
+    const cssUrl = manifest.assets['/assets/styles/main.css'];
+    const jsUrl = manifest.assets['/assets/scripts/app.mjs'];
+    const svgUrl = manifest.assets['/assets/images/sprite.svg'];
+    const webpUrl = manifest.assets['/assets/images/photo.webp'];
+
+    for (const pathname of [
+      '/index.html',
+      '/en/about.html',
+      '/en/projects/projects.html',
+      cssUrl,
+      jsUrl,
+      svgUrl,
+      '/favicon.svg',
+    ]) {
+      const raw = await Bun.file(join(site, pathname)).bytes();
+      const br = await Bun.file(join(compressed, 'br', pathname)).bytes();
+      const gz = await Bun.file(join(compressed, 'gz', pathname)).bytes();
+      expect(br.byteLength, `br ${pathname}`).toBeLessThan(raw.byteLength);
+      expect(gz.byteLength, `gz ${pathname}`).toBeLessThan(raw.byteLength);
+      expect(brotliDecompressSync(br), `br decode ${pathname}`).toEqual(raw);
+      expect(Bun.gunzipSync(gz), `gz decode ${pathname}`).toEqual(raw);
+    }
+
+    for (const excluded of [
+      '/404.html',
+      '/en/404.html',
+      webpUrl,
+      '/favicon-tiny.svg',
+    ]) {
+      expect(
+        await Bun.file(join(compressed, 'br', excluded)).exists(),
+        `br excludes ${excluded}`,
+      ).toBe(false);
+      expect(
+        await Bun.file(join(compressed, 'gz', excluded)).exists(),
+        `gz excludes ${excluded}`,
+      ).toBe(false);
+    }
+
+    const siteEntries = await readdir(site);
+    expect(siteEntries).not.toContain('precompressed.conf');
+
+    const conf = await Bun.file(join(compressed, 'precompressed.conf')).text();
+    expect(conf).toContain('$REQUEST_HEADER["Range"] == ""');
+    expect(conf).toContain('$REQUEST_HEADER["Accept-Encoding"] !~ ";"');
+    expect(conf).toContain(
+      '"Cache-Control" => "public, no-cache, no-transform"',
+    );
+    expect(conf).toContain(
+      '"Cache-Control" => "public, max-age=604800, immutable"',
+    );
+    expect(conf).toContain('"Cache-Control" => "public, no-cache"');
+    expect(conf).toContain('"Content-Encoding" => "br"');
+    expect(conf).toContain('"Content-Encoding" => "gzip"');
+    expect(conf.indexOf('"Content-Encoding" => "br"')).toBeLessThan(
+      conf.indexOf('"Content-Encoding" => "gzip"'),
+    );
+    expect(conf).not.toContain('404.html');
+    expect(conf).not.toContain('favicon-tiny.svg');
+
+    // Longer URLs must precede shorter prefixes so alias.url never shadows them.
+    const projectsIdx = conf.indexOf('"/en/projects/" =>');
+    const aboutIdx = conf.indexOf('"/en/about" =>');
+    const enIdx = conf.indexOf('"/en/" =>');
+    const rootIdx = conf.indexOf('"/" =>');
+    expect(projectsIdx).toBeGreaterThan(-1);
+    expect(projectsIdx).toBeLessThan(aboutIdx);
+    expect(aboutIdx).toBeLessThan(enIdx);
+    expect(enIdx).toBeLessThan(rootIdx);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
+test('rejects concurrent mutual SSI include cycles instead of deadlocking', async () => {
+  await mkdir(scratch, { recursive: true });
+  const work = await mkdtemp(join(scratch, 'cycle-'));
+  const src = join(work, 'public_html');
+  const out = join(work, 'build');
+  try {
+    await Bun.write(join(src, '1.webp'), 'one');
+    await Bun.write(join(src, '2.webp'), 'two');
+    await Bun.write(join(src, 'a.shtml'), '<!--#include virtual="/_x.html"-->');
+    await Bun.write(join(src, 'b.shtml'), '<!--#include virtual="/_y.html"-->');
+    await Bun.write(
+      join(src, '_x.html'),
+      '<img src="/1.webp"><!--#include virtual="/_y.html"-->',
+    );
+    await Bun.write(
+      join(src, '_y.html'),
+      '<img src="/2.webp"><!--#include virtual="/_x.html"-->',
+    );
+
+    await expect(bundle(src, out)).rejects.toThrow('Recursive SSI include');
   } finally {
     await rm(work, { recursive: true, force: true });
   }

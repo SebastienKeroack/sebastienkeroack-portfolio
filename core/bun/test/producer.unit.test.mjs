@@ -34,8 +34,24 @@ describe('native producer inputs', () => {
     },
   );
 
-  test('names the native Bun test obligation', () => {
+  test('names the native Bun lint, format, and test obligations', () => {
+    expect(scripts['lint:bun']).toBe('bun lint');
+    expect(scripts['fix:bun']).toBe('bun lint --fix');
+    expect(scripts.format).toBe('bun fmt');
     expect(scripts['test:bun']).toBe('bun test');
+    expect(scripts['test:all']).toContain('--parallel');
+    expect(existsSync(join(root, 'core/bun/eslint.config.js'))).toBe(false);
+
+    const bunfig = readFileSync(join(root, 'bunfig.toml'), 'utf8');
+    expect(bunfig).toMatch(
+      /^\[fmt\][\s\S]*^config = "core\/bun\/\.prettierrc\.yaml"[\s\S]*^ignorePath = "core\/bun\/\.prettierignore"/m,
+    );
+    expect(bunfig).toMatch(
+      /^\[lint\][\s\S]*^ignorePath = "core\/bun\/\.prettierignore"[\s\S]*^maxWarnings = 0$/m,
+    );
+    expect(bunfig).toMatch(
+      /^\[run\][\s\S]*^bun = true$[\s\S]*^noOrphans = true$/m,
+    );
   });
 });
 
@@ -57,7 +73,7 @@ describe('native aggregates', () => {
 
   test('fix:all runs every fixer in order without a separate runner package', () => {
     rmSync(join(fixture, 'node_modules'));
-    const fixers = ['fix:eslint', 'fix:prettier', 'fix:phpcs', 'fix:stylelint'];
+    const fixers = ['fix:bun', 'fix:prettier', 'fix:phpcs', 'fix:stylelint'];
     writeFileSync(
       join(fixture, 'package.json'),
       JSON.stringify({
@@ -85,10 +101,7 @@ describe('native aggregates', () => {
 
   for (const [aggregate, parts] of [
     ['test:all', ['test:bun', 'test:php']],
-    [
-      'lint:all',
-      ['lint:eslint', 'lint:prettier', 'lint:phpcs', 'lint:stylelint'],
-    ],
+    ['lint:all', ['lint:bun', 'lint:prettier', 'lint:phpcs', 'lint:stylelint']],
   ]) {
     for (let failures = 0; failures < 2 ** parts.length; failures++) {
       const statuses = parts.map((_, index) => (failures >> index) & 1);
@@ -127,8 +140,7 @@ process.exit(${statuses[0]});
         const executed = readFileSync(join(fixture, 'executed'), 'utf8')
           .trim()
           .split('\n');
-        if (aggregate === 'test:all') expect(executed).toEqual(parts);
-        else expect(executed.sort()).toEqual([...parts].sort());
+        expect(executed.sort()).toEqual([...parts].sort());
       });
     }
   }

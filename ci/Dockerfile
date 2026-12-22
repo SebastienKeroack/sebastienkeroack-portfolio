@@ -1,4 +1,4 @@
-ARG BUN_IMAGE=oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b
+ARG BUN_IMAGE=oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645
 ARG ORIGIN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG PHP_IMAGE=php:8.6.0-fpm-alpine@sha256:04449e23e7c3dd2efab51369fae9c52a219567808b4134e434479f8b22b147ae
 ARG COMPOSER_IMAGE=composer/composer:2.11.4-bin@sha256:d3e0428ae2845c9a97ffc106720a3eacd8316729f976b760b29c226a84fce6af
@@ -35,7 +35,7 @@ FROM ${PHP_IMAGE} AS php-runtime
 
 RUN apk add --no-cache --virtual .mbstring-build $PHPIZE_DEPS \
   && docker-php-ext-configure mbstring --disable-mbregex \
-  && docker-php-ext-install -j2 mbstring \
+  && docker-php-ext-install -j"$(nproc)" mbstring \
   && apk del .mbstring-build
 
 FROM php-runtime AS composer-deps
@@ -63,6 +63,7 @@ RUN --mount=type=cache,target=/var/cache/composer,sharing=locked \
 
 FROM php-runtime AS tools
 
+ENV BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
 RUN apk add --no-cache git libstdc++
 COPY --from=bun-deps /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /workspace
@@ -80,17 +81,16 @@ COPY core/bun core/bun
 COPY core/php core/php
 COPY core/public_html core/public_html
 
-RUN if [ "${RUN_LINT}" = "true" ]; then bun --bun run lint:all; fi
-RUN if [ "${RUN_TESTS}" = "true" ]; then bun --bun run test:all; fi
+RUN if [ "${RUN_LINT}" = "true" ]; then bun run lint:all; fi
+RUN if [ "${RUN_TESTS}" = "true" ]; then bun run test:all; fi
 
 FROM tools AS ci
 
 RUN apk add --no-cache openjdk21-jre-headless
 RUN --mount=from=build,source=/workspace,target=/workspace,rw \
-  bun --bun run build \
-  && bun --bun run lint:html-validator \
-  && bun --no-install core/bun/src/build.mjs static \
-  && bun --bun run lint:html-validator
+  bun run build \
+  && bun --no-install core/bun/src/build.mjs static build/static \
+  && bun run lint:html-validator build/static/public_html
 
 FROM ${ORIGIN_IMAGE} AS origin
 FROM --platform=$BUILDPLATFORM ${ORIGIN_IMAGE} AS origin-debs
@@ -101,7 +101,7 @@ RUN --mount=from=origin,source=/var/lib/dpkg/status,target=/target-status \
   && rm /etc/apt/apt.conf.d/docker-clean \
   && apt-get -o APT::Architecture="$TARGETARCH" -o Acquire::Check-Valid-Until=false update \
   && apt-get -o APT::Architecture="$TARGETARCH" -o Dir::State::status=/target-status \
-    install -y --download-only --no-install-recommends lighttpd lighttpd-mod-deflate \
+    install -y --download-only --no-install-recommends lighttpd \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/apt/*
 
 FROM origin AS origin-files
@@ -113,7 +113,7 @@ RUN --mount=from=origin-debs,source=/var/cache/apt/archives,target=/debs \
   && install -d -m 1777 /runtime/tmp \
   && mkdir -p /runtime/var/lib/dpkg \
   && ldd /usr/sbin/lighttpd /usr/lib/lighttpd/mod_accesslog.so \
-    /usr/lib/lighttpd/mod_deflate.so /usr/lib/lighttpd/mod_h2.so > /tmp/ldd \
+    /usr/lib/lighttpd/mod_h2.so > /tmp/ldd \
   && grep -oE '/[^ :()]+' /tmp/ldd | sort -u > /tmp/elf-files \
   && xargs -a /tmp/elf-files cp -L --parents -t /runtime \
   && cp -a --parents /etc/nsswitch.conf /etc/os-release /usr/lib/os-release \
@@ -136,23 +136,53 @@ ENTRYPOINT ["/usr/sbin/lighttpd", "-D", "-f"]
 FROM frontend AS runtime-static
 
 COPY --from=site-static /workspace/build/public_html /var/www/public_html
+COPY --from=site-static /workspace/build/compressed /var/www/compressed
 CMD ["/etc/portfolio/lighttpd.conf"]
 
 FROM build AS validated-site
 
 COPY --from=site /workspace/build/public_html /var/www/public_html
+COPY --from=site /workspace/build/compressed /var/www/compressed
 
 FROM frontend AS runtime-full
 
 COPY --from=validated-site /var/www/public_html /var/www/public_html
+COPY --from=validated-site /var/www/compressed /var/www/compressed
 COPY ci/lighttpd/fastcgi.conf /etc/portfolio/
 CMD ["/etc/portfolio/fastcgi.conf"]
 
+FROM php-runtime AS php-files
+
+RUN set -eu; \
+  ext_dir="$(php -r 'echo ini_get("extension_dir");')"; \
+  rm -f /usr/local/etc/php/conf.d/docker-php-ext-sodium.ini "$ext_dir/sodium.so"; \
+  install -d -m 1777 /runtime/tmp; \
+  ldd /usr/local/sbin/php-fpm "$ext_dir/mbstring.so" \
+    | grep -oE '/[^ :()]+' | sort -u > /tmp/elf-files; \
+  while IFS= read -r file; do \
+    mkdir -p "/runtime$(dirname "$file")"; \
+    cp -L "$file" "/runtime$file"; \
+  done < /tmp/elf-files; \
+  for file in /usr/local/sbin/php-fpm "$ext_dir/mbstring.so" \
+    /usr/local/etc/php-fpm.conf /etc/passwd /etc/group \
+    /etc/hosts /etc/protocols /etc/services /etc/nsswitch.conf; do \
+    [ -e "$file" ] || continue; \
+    mkdir -p "/runtime$(dirname "$file")"; \
+    cp -a "$file" "/runtime$file"; \
+  done; \
+  for dir in /usr/local/etc/php-fpm.d /usr/local/etc/php/conf.d \
+    /etc/ssl /usr/share/ca-certificates; do \
+    [ -d "$dir" ] || continue; \
+    mkdir -p "/runtime$(dirname "$dir")"; \
+    cp -a "$dir" "/runtime$dir"; \
+  done; \
+  mkdir -p /runtime/usr/local/etc/php; \
+  cp /usr/local/etc/php/php.ini-production /runtime/usr/local/etc/php/php.ini; \
+  find /runtime -exec touch -h -d @0 {} +
+
 FROM scratch AS runtime-php
 
-COPY --from=php-runtime --parents /etc /lib /usr/lib /usr/share/ca-certificates \
-  /usr/local/etc /usr/local/lib/php/extensions /usr/local/sbin/php-fpm /tmp /
-COPY --from=php-runtime /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini
+COPY --from=php-files /runtime /
 WORKDIR /var/www
 COPY core/php/language core/php/language
 COPY core/php/src core/php/src

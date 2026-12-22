@@ -9,9 +9,31 @@ import {
   resolve,
   sep,
 } from 'node:path';
+import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
 import { buildVersion } from './version.mjs';
 
 const siteOrigin = 'https://sebastienkeroack.com';
+const compressibleExtensions = new Set([
+  '.html',
+  '.css',
+  '.js',
+  '.mjs',
+  '.svg',
+]);
+const immutableAssetPattern =
+  /^\/assets\/(?:.+\/)?(?:[0-9a-z]{8}\.min\.(?:css|m?js)|[0-9a-f]{8}\.svg)$/i;
+const faviconSvgPattern = /(?:^|\/)favicon[^/]*\.svg$/i;
+const compressionEncodings = [
+  [
+    'br',
+    'br',
+    (raw) =>
+      brotliCompressSync(raw, {
+        params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 },
+      }),
+  ],
+  ['gzip', 'gz', (raw) => Bun.gzipSync(raw, { level: 9 })],
+];
 const profilePages = new Map([
   ['static', new Bun.Glob('**/[^_]*.{html,shtml}')],
   ['full', new Bun.Glob('**/[^_]*.{html,shtml,php}')],
@@ -42,7 +64,21 @@ function sitePath(root, file) {
   return '/' + relative(root, file).split(sep).join('/');
 }
 
-async function renderPage(src, pathname, asset, options, chain = []) {
+function findIncludeCycle(includes, from, target) {
+  const stack = [[from, [from]]];
+  const seen = new Set();
+  while (stack.length > 0) {
+    const [node, path] = stack.pop();
+    if (node === target) return path;
+    if (seen.has(node)) continue;
+    seen.add(node);
+    for (const neighbor of includes.get(node) ?? [])
+      stack.push([neighbor, [...path, neighbor]]);
+  }
+  return null;
+}
+
+async function renderPage(src, pathname, asset, options) {
   const path = join(src, pathname);
   const php = extname(path) === '.php';
   const references = new Set();
@@ -114,18 +150,17 @@ async function renderPage(src, pathname, asset, options, chain = []) {
           include[1].replace('{profile}', options.profile),
           siteOrigin,
         ).pathname;
-        if (chain.includes(next) || next === pathname)
+        const cycle = findIncludeCycle(options.includes, next, pathname);
+        if (cycle)
           throw new Error(
-            `Recursive SSI include: ${[...chain, pathname, next].join(' → ')}`,
+            `Recursive SSI include: ${[pathname, ...cycle].join(' → ')}`,
           );
-        let fragment = options.fragments.get(next);
-        if (!fragment) {
-          fragment = await renderPage(src, next, asset, options, [
-            ...chain,
-            pathname,
-          ]);
-          options.fragments.set(next, fragment);
-        }
+        options.includes
+          .getOrInsertComputed(pathname, () => new Set())
+          .add(next);
+        const fragment = await options.fragments.getOrInsertComputed(next, () =>
+          renderPage(src, next, asset, options),
+        );
         for (const reference of fragment.references) references.add(reference);
         comment.replace(fragment.html, { html: true });
       },
@@ -166,42 +201,200 @@ async function renderPage(src, pathname, asset, options, chain = []) {
   return { html, references: [...references] };
 }
 
-async function publishSite(candidate, destination, stagedManifest, manifest) {
-  const publication = join(
-    dirname(destination),
-    `.publish-${basename(destination)}`,
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/"/g, '\\"');
+}
+
+function escapeConf(value) {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function compareRoutes([a], [b]) {
+  return (
+    b.length - a.length ||
+    (a < b ? -1
+    : a > b ? 1
+    : 0)
   );
-  const previous = join(publication, 'previous');
+}
+
+function htmlRoutesForOutput(output) {
+  if (/(?:^|\/)404\.html$/.test(output)) return [];
+  if (output.endsWith('/index.html'))
+    return [output.slice(0, -'index.html'.length)];
+  const about = output.match(/^\/(en|fr)\/about\.html$/);
+  if (about) return [`/${about[1]}/`, `/${about[1]}/about`];
+  const directoryIndex = output.match(/^\/(en|fr)\/([^/]+)\/\2\.html$/);
+  if (directoryIndex) return [`/${directoryIndex[1]}/${directoryIndex[2]}/`];
+  return [];
+}
+
+function formatTierBlock(prefix, entries, cacheControl, encoding, dirName) {
+  const sorted = [...entries].sort(compareRoutes);
+  const condition =
+    sorted.length === 1 ?
+      `$HTTP["url"] == "${escapeConf(sorted[0][0])}"`
+    : `$HTTP["url"] =~ "^(?:${sorted.map(([url]) => escapeRegex(url)).join('|')})$"`;
+  const aliases = sorted
+    .map(
+      ([url, file]) =>
+        `        "${escapeConf(url)}" => "/var/www/compressed/${dirName}${escapeConf(file)}"`,
+    )
+    .join(',\n');
+  return [
+    `      ${prefix}${condition} {`,
+    '        alias.url := (',
+    aliases,
+    '        )',
+    '        setenv.add-response-header = (',
+    `          "Cache-Control" => "${cacheControl}",`,
+    `          "Content-Encoding" => "${encoding}"`,
+    '        )',
+    '      }',
+  ].join('\n');
+}
+
+function formatEncodingBranch(prefix, encoding, dirName, tiers) {
+  const blocks = [];
+  for (const [entries, cacheControl] of tiers) {
+    if (entries.length === 0) continue;
+    blocks.push(
+      formatTierBlock(
+        blocks.length === 0 ? '' : 'else ',
+        entries,
+        cacheControl,
+        encoding,
+        dirName,
+      ),
+    );
+  }
+  if (blocks.length === 0) return '';
+  return [
+    `    ${prefix}$REQUEST_HEADER["Accept-Encoding"] =~ "(?i)(?:^|,)[\\t ]*${encoding}(?:[\\t ]*,|$)" {`,
+    ...blocks,
+    '    }',
+  ].join('\n');
+}
+
+async function emitPrecompressed(candidate, manifest, stagedCompressed) {
+  const tierRoutes = [
+    [[], 'public, no-cache, no-transform'],
+    [[], 'public, max-age=604800, immutable'],
+    [[], 'public, no-cache'],
+  ];
+  const files = new Set();
+
+  for (const { output } of Object.values(manifest.pages)) {
+    const routes = htmlRoutesForOutput(output);
+    if (routes.length === 0) continue;
+    files.add(output);
+    for (const route of routes) tierRoutes[0][0].push([route, output]);
+  }
+  for (const built of new Set(Object.values(manifest.assets))) {
+    if (!compressibleExtensions.has(extname(built).toLowerCase())) continue;
+    if (faviconSvgPattern.test(built)) {
+      files.add(built);
+      tierRoutes[2][0].push([built, built]);
+    } else if (immutableAssetPattern.test(built)) {
+      files.add(built);
+      tierRoutes[1][0].push([built, built]);
+    }
+  }
+
+  const encoded = new Map(
+    compressionEncodings.map(([encoding]) => [encoding, new Set()]),
+  );
+  await Promise.all(
+    Array.from(files)
+      .sort()
+      .map(async (filePath) => {
+        const raw = await Bun.file(join(candidate, filePath)).bytes();
+        await Promise.all(
+          compressionEncodings.map(async ([encoding, dirName, compress]) => {
+            const compressed = compress(raw);
+            if (compressed.byteLength >= raw.byteLength) return;
+            await Bun.write(
+              join(stagedCompressed, dirName, filePath),
+              compressed,
+            );
+            encoded.get(encoding).add(filePath);
+          }),
+        );
+      }),
+  );
+
+  const branches = [];
+  for (const [encoding, dirName] of compressionEncodings) {
+    const present = encoded.get(encoding);
+    const branch = formatEncodingBranch(
+      branches.length === 0 ? '' : 'else ',
+      encoding,
+      dirName,
+      tierRoutes.map(([entries, cacheControl]) => [
+        entries.filter(([, file]) => present.has(file)),
+        cacheControl,
+      ]),
+    );
+    if (branch) branches.push(branch);
+  }
+
+  const conf =
+    branches.length === 0 ?
+      ''
+    : [
+        '$REQUEST_HEADER["Range"] == "" {',
+        '  $REQUEST_HEADER["Accept-Encoding"] !~ ";" {',
+        ...branches,
+        '  }',
+        '}',
+        '',
+      ].join('\n');
+  await Bun.write(join(stagedCompressed, 'precompressed.conf'), conf);
+}
+
+async function publishSite(directories, stagedManifest, manifest) {
+  const [{ destination: primary }] = directories;
+  const publication = join(dirname(primary), `.publish-${basename(primary)}`);
   await mkdir(publication);
+  const moved = [];
   let retainBackup = false;
   try {
-    let hadPrevious = true;
-    try {
-      await rename(destination, previous);
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-      hadPrevious = false;
-    }
-
-    let installed = false;
-    try {
-      await rename(candidate, destination);
-      installed = true;
-      await rename(stagedManifest, manifest);
-    } catch (error) {
+    for (const { name, staged, destination } of directories) {
+      const backup = join(publication, name);
+      let hadPrevious = true;
       try {
-        if (installed) await rename(destination, candidate);
-        if (hadPrevious) await rename(previous, destination);
-      } catch (restoreError) {
-        retainBackup = true;
-        throw new AggregateError(
-          [error, restoreError],
-          `Could not restore the previous site. Inspect ${publication}`,
-          { cause: restoreError },
-        );
+        await rename(destination, backup);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        hadPrevious = false;
       }
-      throw error;
+      const state = {
+        staged,
+        destination,
+        backup,
+        hadPrevious,
+        installed: false,
+      };
+      moved.push(state);
+      await rename(staged, destination);
+      state.installed = true;
     }
+    await rename(stagedManifest, manifest);
+  } catch (error) {
+    try {
+      for (const state of moved.reverse()) {
+        if (state.installed) await rename(state.destination, state.staged);
+        if (state.hadPrevious) await rename(state.backup, state.destination);
+      }
+    } catch (restoreError) {
+      retainBackup = true;
+      throw new AggregateError(
+        [error, restoreError],
+        `Could not restore the previous site. Inspect ${publication}`,
+        { cause: restoreError },
+      );
+    }
+    throw error;
   } finally {
     if (!retainBackup) await rm(publication, { recursive: true, force: true });
   }
@@ -218,7 +411,12 @@ export async function bundle(
 ) {
   const pages = profilePages.get(profile);
   if (!pages) throw new Error(`Unknown site profile: ${profile}`);
-  const options = { profile, recaptchaSiteKey, fragments: new Map() };
+  const options = {
+    profile,
+    recaptchaSiteKey,
+    fragments: new Map(),
+    includes: new Map(),
+  };
   const version = await buildVersion(versionPath);
   const name = basename(src);
   await mkdir(out, { recursive: true });
@@ -292,28 +490,54 @@ export async function bundle(
   }
 
   try {
-    for (const file of Array.from(
+    const publicEntries = Array.from(
       publicFiles.scanSync({ cwd: src, dot: true }),
-    ).sort())
-      await asset('/' + file.split(sep).join('/'));
+    ).sort();
+    const pageEntries = [];
     for (const file of Array.from(pages.scanSync({ cwd: src })).sort()) {
       const pathname = '/' + file.split(sep).join('/');
       const output = pathname.replace(/\.shtml$/, '.html');
       if (pageOutputs.has(output))
         throw new Error(`Multiple pages publish ${output}`);
       pageOutputs.add(output);
-      const page = await renderPage(src, pathname, asset, options);
-      await Bun.write(join(candidate, output), page.html);
-      manifest.pages[pathname] = { output, assets: page.references };
+      pageEntries.push([pathname, output]);
     }
+    const [, renderedPages] = await Promise.all([
+      Promise.all(
+        publicEntries.map((file) => asset('/' + file.split(sep).join('/'))),
+      ),
+      Promise.all(
+        pageEntries.map(async ([pathname, output]) => {
+          const page = await renderPage(src, pathname, asset, options);
+          await Bun.write(join(candidate, output), page.html);
+          return [pathname, { output, assets: page.references }];
+        }),
+      ),
+    ]);
+    for (const [pathname, entry] of renderedPages)
+      manifest.pages[pathname] = entry;
     for (const pathname of Array.from(published.keys()).sort())
       manifest.assets[pathname] = await published.get(pathname);
+
+    const stagedCompressed = join(work, 'compressed');
+    await emitPrecompressed(candidate, manifest, stagedCompressed);
 
     const metadata = join(out, 'bun', name + '.manifest.json');
     const stagedManifest = join(work, 'manifest.json');
     await mkdir(dirname(metadata), { recursive: true });
     await Bun.write(stagedManifest, JSON.stringify(manifest, null, 2) + '\n');
-    await publishSite(candidate, join(out, name), stagedManifest, metadata);
+    await publishSite(
+      [
+        { name: 'site', staged: candidate, destination: join(out, name) },
+        {
+          name: 'compressed',
+          staged: stagedCompressed,
+          destination: join(out, 'compressed'),
+        },
+      ],
+      stagedManifest,
+      metadata,
+    );
   } finally {
     await rm(work, { force: true, recursive: true });
   }

@@ -5,7 +5,7 @@ import { bundle } from './internal/bundle.mjs';
 const root = resolve(import.meta.dir, '../../..');
 const version = await bundle(
   join(root, 'core/public_html'),
-  join(root, 'build'),
+  resolve(root, process.argv[3] || 'build'),
   {
     profile: process.argv[2],
     recaptchaSiteKey: Bun.env.RECAPTCHA_SITE_KEY || undefined,

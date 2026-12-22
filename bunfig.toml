@@ -1,5 +1,17 @@
+[fmt]
+config = "core/bun/.prettierrc.yaml"
+ignorePath = "core/bun/.prettierignore"
+
 [install]
 auto = "disable"
+
+[lint]
+ignorePath = "core/bun/.prettierignore"
+maxWarnings = 0
+
+[run]
+bun = true
+noOrphans = true
 
 [test]
 root = "core/bun/test"

@@ -8,8 +8,8 @@ const read = (path) => readFileSync(join(root, path), 'utf8');
 const phpImage = Bun.env.PORTFOLIO_PHP_IMAGE;
 
 for (const [profile, image, budget] of [
-  ['static', Bun.env.PORTFOLIO_STATIC_IMAGE, 13],
-  ['PHP', phpImage, 80],
+  ['static', Bun.env.PORTFOLIO_STATIC_IMAGE, 10],
+  ['PHP', phpImage, 68],
 ])
   test.skipIf(!image)(
     `ships the ${profile} runtime in under ${budget} MiB`,
@@ -32,6 +32,16 @@ test.skipIf(!phpImage)(
     expect(settings).toContain('opcache.memory_consumption => 8 => 8');
     expect(settings).toContain('opcache.interned_strings_buffer => 1 => 1');
     expect(settings).toContain('opcache.max_accelerated_files => 200 => 200');
+
+    const modules = (
+      await Bun.$`docker run --rm ${phpImage} /usr/local/sbin/php-fpm -m`.text()
+    )
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('['));
+    expect(modules).not.toContain('sodium');
+    for (const required of ['curl', 'mbstring', 'openssl', 'Zend OPcache'])
+      expect(modules).toContain(required);
   },
 );
 
@@ -106,6 +116,15 @@ describe('the Lighttpd configuration', () => {
     expect(config).toMatch(/\[\.\]\(\?:html\|php\|/);
     expect(config).toMatch(
       /\$HTTP\["url"\] =~ "\(\?i\)\^\/assets\/.*immutable"/s,
+    );
+  });
+
+  test('serves build-time pre-compressed assets without mod_deflate', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    expect(config).not.toContain('mod_deflate');
+    expect(config).not.toContain('deflate.');
+    expect(config).toContain(
+      'include "/var/www/compressed/precompressed.conf"',
     );
   });
 });
@@ -191,6 +210,30 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(ci).toMatch(
       /openjdk21-jre-headless\nRUN --mount=from=build,source=\/workspace,target=\/workspace,rw /,
     );
+    expect(ci).toContain(
+      'bun --no-install core/bun/src/build.mjs static build/static',
+    );
+    expect(ci).toContain(
+      'bun run lint:html-validator build/static/public_html',
+    );
+    expect(ci).not.toContain('bun --bun');
+
+    const tools = dockerfile
+      .split(/^FROM /m)
+      .find((stage) => /^\S+ AS tools$/m.test(stage));
+    expect(tools).toContain('ENV BUN_RUNTIME_TRANSPILER_CACHE_PATH=0');
+
+    const buildStage = dockerfile
+      .split(/^FROM /m)
+      .find((stage) => /^\S+ AS build$/m.test(stage));
+    expect(buildStage).not.toContain('bun --bun');
+
+    expect(dockerfile).not.toContain('lighttpd-mod-deflate');
+    expect(dockerfile).not.toContain('mod_deflate.so');
+    expect(dockerfile).toContain(
+      'docker-php-ext-install -j"$(nproc)" mbstring',
+    );
+    expect(dockerfile).toContain('docker-php-ext-sodium.ini');
   });
 
   test('declares path-scoped Bake CI checks backed by the static image cache', () => {
