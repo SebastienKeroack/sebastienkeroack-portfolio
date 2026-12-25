@@ -54,7 +54,7 @@ jobs:
           filter: blob:none
       - name: Build the declared images
         id: images
-        uses: keroack/infra/.github/actions/images@de967f3ca0480e3b3f2ec532cd8542c9cd2339e6
+        uses: keroack/infra/.github/actions/images@73b32dc33423081d4cbc5378014afe112636c620
         with:
           verify-reproducibility: ${{ inputs.verify_reproducibility == true }}
       - name: Upload the image archive

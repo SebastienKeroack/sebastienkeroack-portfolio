@@ -236,11 +236,10 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(dockerfile).toContain('docker-php-ext-sodium.ini');
   });
 
-  test('declares path-scoped Bake CI checks backed by the static image cache', () => {
+  test('declares path-scoped Bake CI checks', () => {
     expect(exists('.keroack/ci.json')).toBe(true);
     expect(read('.keroack/project.toml')).not.toMatch(/^\s*public\s*=/m);
     const ci = JSON.parse(read('.keroack/ci.json'));
-    const images = JSON.parse(read('.keroack/images.json'));
     expect(Object.keys(ci).sort()).toEqual([
       'bake_file',
       'checks',
@@ -251,9 +250,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(ci.schema).toBe(1);
     expect(ci.bake_file).toBe('docker-bake.json');
     expect(Object.keys(ci.checks)).toEqual(['ci']);
-    expect(Object.keys(ci.checks.ci).sort()).toEqual(['cache_source', 'paths']);
-    expect(ci.checks.ci.cache_source).toBe('static');
-    expect(Object.keys(images.images)).toContain(ci.checks.ci.cache_source);
+    expect(Object.keys(ci.checks.ci)).toEqual(['paths']);
     expect(ci.checks.ci.paths.length).toBeGreaterThan(0);
     expect(ci.checks.ci.paths).toContain('ci/lighttpd');
     expect(ci.checks.ci.paths.filter((path) => !exists(path))).toEqual([]);

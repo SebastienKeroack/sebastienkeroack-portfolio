@@ -15,8 +15,7 @@
         "jsconfig.json",
         "package.json",
         "version.txt"
-      ],
-      "cache_source": "static"
+      ]
     }
   }
 }
