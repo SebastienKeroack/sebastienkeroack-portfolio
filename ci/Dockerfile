@@ -17,12 +17,12 @@ ARG PROJECT_GIT_OID
 
 FROM site-source AS site-static
 
-RUN bun --no-install core/bun/src/build.mjs static
+RUN --network=none bun --no-install core/bun/src/build.mjs static
 
 FROM site-source AS site
 
 ARG RECAPTCHA_SITE_KEY
-RUN bun --no-install core/bun/src/build.mjs full
+RUN --network=none bun --no-install core/bun/src/build.mjs full
 
 FROM ${BUN_IMAGE} AS bun-deps
 
@@ -53,7 +53,7 @@ RUN --mount=type=cache,target=/var/cache/composer,sharing=locked \
 FROM prod-deps AS prod-autoload
 
 COPY core/php/src /workspace/core/php/src
-RUN composer --working-dir /workspace/core/php dump-autoload --no-dev --classmap-authoritative
+RUN --network=none composer --working-dir /workspace/core/php dump-autoload --no-dev --classmap-authoritative
 
 FROM composer-deps AS dev-deps
 
@@ -81,13 +81,13 @@ COPY core/bun core/bun
 COPY core/php core/php
 COPY core/public_html core/public_html
 
-RUN if [ "${RUN_LINT}" = "true" ]; then bun run lint:all; fi
-RUN if [ "${RUN_TESTS}" = "true" ]; then bun run test:all; fi
+RUN --network=none if [ "${RUN_LINT}" = "true" ]; then bun run lint:all; fi
+RUN --network=none if [ "${RUN_TESTS}" = "true" ]; then bun run test:all; fi
 
 FROM tools AS ci
 
 RUN apk add --no-cache openjdk21-jre-headless
-RUN --mount=from=build,source=/workspace,target=/workspace,rw \
+RUN --network=none --mount=from=build,source=/workspace,target=/workspace,rw \
   bun run build \
   && bun --no-install core/bun/src/build.mjs static build/static \
   && bun run lint:html-validator build/static/public_html
