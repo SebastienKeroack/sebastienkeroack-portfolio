@@ -385,3 +385,121 @@ test('cookie banner styles keep disclosure visible when collapsed and hide it on
     /@media print\s*\{[\s\S]*?#cookie-choices[\s\S]*?display:\s*none;/,
   );
 });
+
+test('cookies policy pages match sibling titled layout and strip contact-only sections in static builds', async () => {
+  await mkdir(scratch, { recursive: true });
+  const work = await mkdtemp(join(scratch, 'policy-'));
+  try {
+    const fullDir = join(work, 'full');
+    const staticDir = join(work, 'static');
+    await Promise.all([
+      bundle(join(root, 'core/public_html'), fullDir, { profile: 'full' }),
+      bundle(join(root, 'core/public_html'), staticDir, { profile: 'static' }),
+    ]);
+
+    for (const [profile, dir, expectedSections] of [
+      ['full', fullDir, 4],
+      ['static', staticDir, 3],
+    ]) {
+      for (const lang of ['en', 'fr']) {
+        const html = await Bun.file(
+          join(dir, 'public_html', lang, 'cookies/cookies.html'),
+        ).text();
+        let mainClass = null;
+        let hasFavicon = false;
+        let hasIntro = false;
+        let hasNoscript = false;
+        let hasPolicyCard = false;
+        let sectionCount = 0;
+
+        new globalThis.HTMLRewriter()
+          .on('main', {
+            element(element) {
+              mainClass = element.getAttribute('class');
+            },
+          })
+          .on('main.titled > div > .favicon', {
+            element() {
+              hasFavicon = true;
+            },
+          })
+          .on('main .cookie-intro', {
+            element() {
+              hasIntro = true;
+            },
+          })
+          .on('main noscript', {
+            element() {
+              hasNoscript = true;
+            },
+          })
+          .on('main article.cookie-policy-card', {
+            element() {
+              hasPolicyCard = true;
+            },
+          })
+          .on('article.cookie-policy-card > section', {
+            element() {
+              sectionCount++;
+            },
+          })
+          .transform(html);
+
+        expect(mainClass, `${profile} ${lang}`).toBe('titled cookie-policy');
+        expect(hasFavicon, `${profile} ${lang}`).toBe(true);
+        expect(hasIntro, `${profile} ${lang}`).toBe(true);
+        expect(hasNoscript, `${profile} ${lang}`).toBe(true);
+        expect(hasPolicyCard, `${profile} ${lang}`).toBe(true);
+        expect(sectionCount, `${profile} ${lang}`).toBe(expectedSections);
+      }
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
+test('policy page styles match sibling card width, hide redundant disclosure, and style accessible controls', async () => {
+  const [choicesCss, policyCss] = await Promise.all([
+    Bun.file(
+      resolve(
+        import.meta.dir,
+        '../../public_html/assets/styles/components/cookie-choices.css',
+      ),
+    ).text(),
+    Bun.file(
+      resolve(
+        import.meta.dir,
+        '../../public_html/assets/styles/components/cookie-policy.css',
+      ),
+    ).text(),
+  ]);
+
+  expect(choicesCss).toMatch(
+    /#cookie-settings #cookie-choices[\s\S]*?box-shadow:\s*0 0 15px 10px var\(--bg-color-02\)/,
+  );
+  expect(choicesCss).toMatch(
+    /#cookie-settings #cookie-choices[\s\S]*?&:not\(\[hidden\]\)\s*\{[\s\S]*?display:\s*grid;/,
+  );
+  expect(choicesCss).toMatch(
+    /#cookie-settings #cookie-choices[\s\S]*?summary\s*\{[\s\S]*?display:\s*none;/,
+  );
+  expect(choicesCss).toMatch(
+    /#cookie-settings #cookie-choices[\s\S]*?appearance:\s*none;/,
+  );
+  expect(choicesCss).toMatch(
+    /#cookie-settings #cookie-choices[\s\S]*?button\[value='save'\][\s\S]*?background-color:\s*var\(--primary-color\)/,
+  );
+  expect(choicesCss).toContain('forced-colors: active');
+  expect(choicesCss).toMatch(
+    /@media print\s*\{[\s\S]*?#cookie-settings #cookie-choices:not\(\[hidden\]\)[\s\S]*?display:\s*none;/,
+  );
+
+  expect(policyCss).toContain('min(95%, 750px)');
+  expect(policyCss).toContain('0 0 15px 10px var(--bg-color-02)');
+  expect(policyCss).toContain('.cookie-policy');
+  expect(policyCss).not.toMatch(/^\s*main\s*>\s*article\b/m);
+  expect(policyCss).toContain('code');
+  expect(policyCss).toMatch(
+    /@media print\s*\{[\s\S]*?\.cookie-policy-card\s*\{[\s\S]*?border:\s*0;[\s\S]*?box-shadow:\s*none;/,
+  );
+});

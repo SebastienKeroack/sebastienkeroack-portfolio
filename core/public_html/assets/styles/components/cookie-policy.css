@@ -1,26 +1,196 @@
-main > article {
-  line-height: 1.6;
-  max-width: 68ch;
-  padding: clamp(1rem, 4vw, 3rem) 1rem;
-  width: 100%;
+/* Copyright 2025 Sébastien Kéroack. All Rights Reserved.
+============================================================================= */
+
+.cookie-policy {
+  --policy-card-border: color-mix(
+    in srgb,
+    var(--font-color-01) 10%,
+    transparent
+  );
+  --policy-card-shadow: 0 0 15px 10px var(--bg-color-02);
+  --policy-code-bg: color-mix(
+    in srgb,
+    var(--bg-color-04) 45%,
+    var(--bg-color-03)
+  );
+  --policy-code-border: color-mix(
+    in srgb,
+    var(--font-color-01) 14%,
+    transparent
+  );
+  --policy-divider: color-mix(in srgb, var(--font-color-01) 12%, transparent);
+  --policy-link-color: var(--primary-color);
+
+  html[data-theme='dark'] & {
+    --policy-card-border: rgb(255 255 255 / 11%);
+    --policy-card-shadow:
+      0 0 15px 10px var(--bg-color-02), inset 0 1px 0 rgb(255 255 255 / 7%);
+    --policy-code-bg: var(--bg-color-02);
+    --policy-code-border: rgb(255 255 255 / 16%);
+    --policy-divider: rgb(255 255 255 / 13%);
+    --policy-link-color: color-mix(
+      in srgb,
+      var(--primary-color) 42%,
+      var(--font-color-01)
+    );
+  }
+
+  > :first-child {
+    justify-content: center;
+    max-width: min(95%, 750px);
+
+    > h1 {
+      font-size: clamp(1.45rem, 4.8vw, 2rem);
+      line-height: 1.2;
+    }
+  }
+
+  > .cookie-intro {
+    color: var(--font-color-02);
+    font-size: 1rem;
+    line-height: 1.55;
+    margin: -0.75rem 0 2rem;
+    max-width: min(95%, 64ch);
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  > #cookie-settings,
+  > noscript {
+    width: min(95%, 750px);
+  }
+
+  > noscript {
+    display: block;
+  }
+
+  .cookie-noscript {
+    background-color: var(--bg-color-03);
+    border: 1px solid var(--policy-card-border);
+    border-inline-start: 4px solid var(--primary-color);
+    border-radius: 5px;
+    box-shadow: var(--policy-card-shadow);
+    color: var(--font-color-01);
+    line-height: 1.55;
+    margin: 0 0 2rem;
+    padding: 1rem 1.25rem;
+  }
 }
 
-article h1 {
-  font-size: clamp(2rem, 5vw, 3rem);
-  line-height: 1.12;
+.cookie-policy-card {
+  background-color: var(--bg-color-03);
+  border: 1px solid var(--policy-card-border);
+  border-radius: 5px;
+  box-shadow: var(--policy-card-shadow);
+  line-height: 1.65;
+  margin-bottom: 4rem;
+  padding: clamp(1.35rem, 3.5vw, 2.25rem);
+  width: min(95%, 750px);
+
+  > section + section {
+    border-top: 1px solid var(--policy-divider);
+    margin-top: 1.6rem;
+    padding-top: 1.6rem;
+  }
+
+  h2 {
+    align-items: center;
+    color: var(--font-color-01);
+    display: flex;
+    font-size: 1.2rem;
+    gap: 0.65rem;
+    line-height: 1.3;
+    margin: 0 0 0.75rem;
+
+    &::before {
+      -webkit-print-color-adjust: exact;
+      background-color: var(--primary-color);
+      border-radius: 2px;
+      content: '';
+      flex: none;
+      height: 1.1em;
+      print-color-adjust: exact;
+      width: 5px;
+    }
+  }
+
+  p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+
+  p + p {
+    margin-top: 0.85rem;
+  }
+
+  code {
+    background-color: var(--policy-code-bg);
+    border: 1px solid var(--policy-code-border);
+    border-radius: 4px;
+    font-size: 0.88em;
+    padding: 0.12em 0.42em;
+  }
+
+  a:any-link {
+    color: var(--policy-link-color);
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.18em;
+
+    &:hover {
+      color: var(--policy-link-color);
+      text-decoration-thickness: 2px;
+    }
+
+    &:focus-visible {
+      border-radius: 2px;
+      outline: 2px solid var(--policy-link-color);
+      outline-offset: 2px;
+    }
+  }
 }
 
-article h2 {
-  font-size: 1.25rem;
-  margin: 1.8rem 0 0.35rem;
-}
+@media print {
+  .cookie-policy {
+    > :first-child {
+      margin: 0 0 0.5rem;
+    }
 
-article p {
-  margin: 0.4rem 0 1rem;
-}
+    > .cookie-intro {
+      color: var(--font-color-01);
+      margin: 0 0 1rem;
+    }
 
-article a:any-link {
-  color: var(--font-color-01);
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
+    .cookie-noscript {
+      box-shadow: none;
+    }
+  }
+
+  .cookie-policy-card {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    font-size: 0.94rem;
+    line-height: 1.45;
+    margin-bottom: 0;
+    padding: 0 0 3rem;
+
+    h2 {
+      font-size: 1.1rem;
+      margin-bottom: 0.4rem;
+    }
+
+    p + p {
+      margin-top: 0.5rem;
+    }
+
+    > section {
+      break-inside: avoid;
+    }
+
+    > section + section {
+      margin-top: 0.8rem;
+      padding-top: 0.8rem;
+    }
+  }
 }

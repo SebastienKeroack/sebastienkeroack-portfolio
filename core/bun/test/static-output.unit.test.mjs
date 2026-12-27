@@ -448,6 +448,12 @@ describe('built static site output', () => {
         if (/\/(?:contact|cookies|404)\.html$/.test(name))
           expect(html.match(/rel="stylesheet"/g), name).toHaveLength(1);
 
+        if (name.endsWith('/cookies/cookies.html')) {
+          expect(html, name).toContain('class="titled cookie-policy"');
+          expect(html, name).toContain('class="favicon"');
+          expect(html, name).toContain('class="cookie-policy-card"');
+        }
+
         if (name.endsWith('/contact/contact.html')) {
           expect(page.contactForm, name).toBe(false);
           expect(page.contactDetails, name).toBe(true);
