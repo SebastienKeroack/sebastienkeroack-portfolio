@@ -6,6 +6,8 @@
 .local/
 .env
 .env.example
+.secret
+.secret.example
 
 # ==============================================================================
 # Editor and IDE files

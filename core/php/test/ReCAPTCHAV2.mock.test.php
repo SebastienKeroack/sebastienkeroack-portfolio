@@ -125,6 +125,50 @@ it(
 );
 
 it(
+  'reads RECAPTCHA_SECRET_KEY_FILE with precedence over env and fails closed on invalid files',
+  function () {
+    $dir =
+      sys_get_temp_dir() . '/sk-captcha-secret-' . bin2hex(random_bytes(8));
+    mkdir($dir, 0o700, true);
+    $secretFile = $dir . '/recaptcha-secret-key';
+    $emptyFile = $dir . '/empty';
+
+    try {
+      file_put_contents($secretFile, "mounted+recaptcha+secret\r\n");
+      $_ENV['RECAPTCHA_SECRET_KEY'] = 'env+secret';
+      $_ENV['RECAPTCHA_SECRET_KEY_FILE'] = $secretFile;
+
+      expect(ReCAPTCHAV2::verify('fixture+response'))->toBeTrue();
+      parse_str(CaptchaStub::$options[CURLOPT_POSTFIELDS], $fields);
+      expect($fields['secret'])->toBe('mounted+recaptcha+secret');
+
+      // Empty *_FILE falls back to the environment variable.
+      $_ENV['RECAPTCHA_SECRET_KEY_FILE'] = '';
+      expect(ReCAPTCHAV2::verify('fixture+response'))->toBeTrue();
+      parse_str(CaptchaStub::$options[CURLOPT_POSTFIELDS], $fields);
+      expect($fields['secret'])->toBe('env+secret');
+
+      // Missing *_FILE fails closed before contacting Google even when env is set.
+      CaptchaStub::$url = '';
+      $_ENV['RECAPTCHA_SECRET_KEY_FILE'] = $dir . '/missing';
+      expect(ReCAPTCHAV2::verify('fixture+response'))->toBeFalse();
+      expect(CaptchaStub::$url)->toBe('');
+
+      // Empty file at *_FILE fails closed before contacting Google even when env is set.
+      file_put_contents($emptyFile, "\n");
+      CaptchaStub::$url = '';
+      $_ENV['RECAPTCHA_SECRET_KEY_FILE'] = $emptyFile;
+      expect(ReCAPTCHAV2::verify('fixture+response'))->toBeFalse();
+      expect(CaptchaStub::$url)->toBe('');
+    } finally {
+      @unlink($secretFile);
+      @unlink($emptyFile);
+      @rmdir($dir);
+    }
+  },
+);
+
+it(
   'uses the supplied verifier and keeps SMTP setup errors out of the form response',
   function () {
     $_ENV['SMTP_USERNAME'] = 'fixture-invalid-address';

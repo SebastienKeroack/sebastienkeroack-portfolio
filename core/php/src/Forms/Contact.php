@@ -8,6 +8,7 @@ use Closure;
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception as PHPMailerException;
 use SKPortfolio\Lang;
+use SKPortfolio\Secret;
 
 final class Contact {
   private array $inputs = [];
@@ -216,7 +217,11 @@ final class Contact {
     $mail->getSMTPInstance()->Timelimit = $mail->Timeout;
     $mail->SMTPAuth = true;
     $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
-    $mail->Password = $_ENV['SMTP_PASSWORD'] ?? '';
+    $password = Secret::read('SMTP_PASSWORD');
+    if ($password === '') {
+      throw new PHPMailerException('Missing SMTP password.');
+    }
+    $mail->Password = $password;
     $mail->CharSet = PHPMailer::CHARSET_UTF8;
     $mail->Host = $_ENV['SMTP_HOST'] ?? '';
     $mail->Port = 465;

@@ -8,13 +8,16 @@ services:
     build:
       <<: *build
       target: runtime-php
+    env_file:
+      - path: ../.secret
+        required: false
     environment:
-      RECAPTCHA_SECRET_KEY: '${RECAPTCHA_SECRET_KEY}'
       RECAPTCHA_ALLOWED_HOSTNAMES: '${RECAPTCHA_ALLOWED_HOSTNAMES:-}'
+      RECAPTCHA_SECRET_KEY_FILE: '${RECAPTCHA_SECRET_KEY_FILE:-}'
       SMTP_HOST: '${SMTP_HOST}'
       SMTP_NAME: '${SMTP_NAME}'
       SMTP_USERNAME: '${SMTP_USERNAME}'
-      SMTP_PASSWORD: '${SMTP_PASSWORD}'
+      SMTP_PASSWORD_FILE: '${SMTP_PASSWORD_FILE:-}'
       SMTP_CONTACT_RECIPIENT: '${SMTP_CONTACT_RECIPIENT}'
     networks:
       default:

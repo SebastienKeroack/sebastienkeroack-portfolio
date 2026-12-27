@@ -104,3 +104,104 @@ it('bases submission success on the webmaster message', function (
     'Votre message a bien été reçu. Le courriel de confirmation n’a pas pu être envoyé.',
   ],
 ]);
+
+it(
+  'loads SMTP_PASSWORD_FILE with precedence over env and fails closed on invalid files',
+  function () {
+    $post = $_POST;
+    $environment = $_ENV;
+    $dir = sys_get_temp_dir() . '/sk-smtp-secret-' . bin2hex(random_bytes(8));
+    mkdir($dir, 0o700, true);
+    $secretFile = $dir . '/smtp-password';
+    $emptyFile = $dir . '/empty';
+
+    $_POST = [
+      'g-recaptcha-response' => 'fixture',
+      'name' => 'Example',
+      'email' => 'submitter@example.test',
+      'subject' => 'Example',
+      'message' => 'Example',
+    ];
+    $_ENV = [
+      'SMTP_USERNAME' => 'donotreply@sebastienkeroack.com',
+      'SMTP_NAME' => 'Sébastien Kéroack',
+      'SMTP_PASSWORD' => 'env-smtp-password',
+      'SMTP_HOST' => 'smtp.forwardemail.net',
+      'SMTP_CONTACT_RECIPIENT' => 'contact@sebastienkeroack.com',
+    ];
+
+    $newMailer = static fn(): PHPMailer => new class extends PHPMailer {
+      public array $attempts = [];
+      public int $closed = 0;
+
+      public function __construct() {
+        parent::__construct(true);
+      }
+
+      #[\Override]
+      public function send(): bool {
+        $this->attempts[] = $this->Password;
+        return true;
+      }
+
+      #[\Override]
+      public function smtpClose(): void {
+        ++$this->closed;
+      }
+    };
+
+    try {
+      Lang::initialize('en');
+
+      // Mounted secret file takes precedence and strips trailing line breaks.
+      file_put_contents($secretFile, " mounted-smtp-password \r\n");
+      $_ENV['SMTP_PASSWORD_FILE'] = $secretFile;
+      $mail = $newMailer();
+      $form = new Contact(static fn(): bool => true, $mail);
+      $form->submit();
+      expect($mail->Password)->toBe(' mounted-smtp-password ');
+      expect($mail->attempts)->toHaveCount(2);
+      expect($mail->closed)->toBe(1);
+      expect($form->toHTML())->toContain("data-value='true'");
+
+      // Empty *_FILE falls back to SMTP_PASSWORD in env.
+      $_ENV['SMTP_PASSWORD_FILE'] = '';
+      $mail = $newMailer();
+      $form = new Contact(static fn(): bool => true, $mail);
+      $form->submit();
+      expect($mail->Password)->toBe('env-smtp-password');
+      expect($mail->attempts)->toHaveCount(2);
+      expect($mail->closed)->toBe(1);
+
+      // Missing *_FILE fails closed without sending even when SMTP_PASSWORD is set.
+      $_ENV['SMTP_PASSWORD_FILE'] = $dir . '/missing';
+      $mail = $newMailer();
+      $form = new Contact(static fn(): bool => true, $mail);
+      $form->submit();
+      expect($mail->attempts)->toBe([]);
+      expect($mail->closed)->toBe(0);
+      expect($form->toHTML())
+        ->toContain("data-value='false'")
+        ->toContain(Lang::get('mail_delivery_failed'));
+
+      // Empty file at *_FILE fails closed without sending even when SMTP_PASSWORD is set.
+      file_put_contents($emptyFile, "\r\n");
+      $_ENV['SMTP_PASSWORD_FILE'] = $emptyFile;
+      $mail = $newMailer();
+      $form = new Contact(static fn(): bool => true, $mail);
+      $form->submit();
+      expect($mail->attempts)->toBe([]);
+      expect($mail->closed)->toBe(0);
+      expect($form->toHTML())
+        ->toContain("data-value='false'")
+        ->toContain(Lang::get('mail_delivery_failed'));
+    } finally {
+      $_POST = $post;
+      $_ENV = $environment;
+      Lang::clear();
+      @unlink($secretFile);
+      @unlink($emptyFile);
+      @rmdir($dir);
+    }
+  },
+);

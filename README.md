@@ -27,16 +27,17 @@ It is accessible at [sebastienkeroack.com](https://sebastienkeroack.com).
 
 ## Run locally
 
-Copy `.env.example` to `.env` if absent, then start the full stack with Docker Compose and open [localhost:8080](http://localhost:8080):
+Copy `.env.example` to `.env` for public settings and `.secret.example` to `.secret` (`chmod 600 .secret`) for backend secrets if absent, then start the full stack with Docker Compose and open [localhost:8080](http://localhost:8080):
 
 ```sh
 [ -f .env ] || cp .env.example .env
+[ -f .secret ] || (umask 077 && cp .secret.example .secret && chmod 600 .secret)
 docker compose --env-file .env -f ci/docker-compose.yaml up --build
 ```
 
 With [direnv](https://direnv.net/) allowed on `.envrc`, Infra's `use keroack` exports `PROJECT_VERSION` from `version.txt`. Without direnv, pass `PROJECT_VERSION="$(cat version.txt)"` or let Compose fall back to `local`.
 
-Compose starts Lighttpd and a shell-free PHP-FPM image for the full contact form. Run PHP CLI tools in the Dockerfile’s `build` stage. The form defaults to Google's public reCAPTCHA test site key. To use your own key pair, set the public `RECAPTCHA_SITE_KEY` and its corresponding `RECAPTCHA_SECRET_KEY` in the local environment, then rebuild with Compose.
+Compose starts Lighttpd and a shell-free PHP-FPM image for the full contact form, loading `.secret` only into the `backend` service so the `frontend` container never sees backend credentials. Run PHP CLI tools in the Dockerfile’s `build` stage. Public settings (`.env`) default to Google's public reCAPTCHA test site key and `donotreply@sebastienkeroack.com` via Forward Email SMTPS; populate `RECAPTCHA_SECRET_KEY` and `SMTP_PASSWORD` in `.secret` (or set `RECAPTCHA_SECRET_KEY_FILE` and `SMTP_PASSWORD_FILE` to mounted secret files in Kubernetes pods, which take precedence and fail closed when unreadable or empty) and rebuild with Compose when changing `RECAPTCHA_SITE_KEY`.
 
 Sites platform deploys the dual-architecture `runtime-static` image as one non-root Lighttpd container on port 8080. The image ships the server and its shared libraries from the pinned Debian snapshot. Its Contact page links to the social profiles in the footer. Both profiles serve `/healthz` for HTTP probes and serve build-time pre-compressed Brotli and gzip versions of static text assets. HTML uses `Cache-Control: no-transform` to prevent Cloudflare from injecting Web Analytics before a visitor opts in. The portfolio loads the preview’s analytics tag on `dev.sebastienkeroack.com` after consent.
 

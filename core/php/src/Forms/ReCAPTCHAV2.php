@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace SKPortfolio\Forms;
 
+use SKPortfolio\Secret;
+
 final class ReCAPTCHAV2 {
   public static function verify(#[\SensitiveParameter] string $token): bool {
-    $secret = $_ENV['RECAPTCHA_SECRET_KEY'] ?? '';
+    $secret = Secret::read('RECAPTCHA_SECRET_KEY');
     $allowedHosts = self::allowedHostnames();
     if ($secret === '' || $allowedHosts === []) {
       return false;

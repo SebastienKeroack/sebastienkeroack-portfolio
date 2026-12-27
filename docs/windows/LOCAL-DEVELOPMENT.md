@@ -1,11 +1,12 @@
 # Local Development on Windows
 
-Use Git Bash for every command in this guide. With Docker Desktop running, copy `.env.example` to `.env` if absent and run `docker compose --env-file .env -f ci/docker-compose.yaml up --build` to start the full site at [localhost:8080](http://localhost:8080). The steps below install the tools for running checks directly on Windows.
+Use Git Bash for every command in this guide. With Docker Desktop running, copy `.env.example` to `.env` for public settings and `.secret.example` to `.secret` (`chmod 600 .secret`) for backend secrets if absent, then run `docker compose --env-file .env -f ci/docker-compose.yaml up --build` to start the full site at [localhost:8080](http://localhost:8080). Compose wires `.secret` only into `backend`; in Kubernetes pods, PHP also reads mounted secret files via `RECAPTCHA_SECRET_KEY_FILE` and `SMTP_PASSWORD_FILE`. The steps below install the tools for running checks directly on Windows.
 
-## 1. Create the local environment file
+## 1. Create the local environment and secret files
 
 ```bash
 [ -f '.env' ] || cp .env.example .env
+[ -f '.secret' ] || (umask 077 && cp .secret.example .secret && chmod 600 .secret)
 ```
 
 ## 2. Update Scoop
