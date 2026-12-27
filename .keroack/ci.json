@@ -11,6 +11,7 @@
         "ci/Dockerfile",
         "ci/Dockerfile.dockerignore",
         "ci/lighttpd",
+        "ci/php",
         "core",
         "jsconfig.json",
         "package.json",

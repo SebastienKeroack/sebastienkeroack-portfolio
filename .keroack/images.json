@@ -13,6 +13,35 @@
         "core/public_html",
         "version.txt"
       ]
+    },
+    "full": {
+      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-full",
+      "platforms": ["linux/amd64", "linux/arm64"],
+      "build_paths": [
+        "ci/Dockerfile",
+        "ci/Dockerfile.dockerignore",
+        "ci/lighttpd/lighttpd.conf",
+        "ci/lighttpd/fastcgi.conf",
+        "core/bun/src",
+        "core/public_html",
+        "version.txt"
+      ]
+    },
+    "php": {
+      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-php",
+      "platforms": ["linux/amd64", "linux/arm64"],
+      "build_paths": [
+        "ci/Dockerfile",
+        "ci/Dockerfile.dockerignore",
+        "ci/php/pool.conf",
+        "core/bun/src",
+        "core/php/composer.json",
+        "core/php/composer.lock",
+        "core/php/language",
+        "core/php/src",
+        "core/public_html",
+        "version.txt"
+      ]
     }
   }
 }

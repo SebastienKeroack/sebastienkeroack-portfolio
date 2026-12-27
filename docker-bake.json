@@ -1,7 +1,7 @@
 {
   "group": {
     "default": {
-      "targets": ["static"]
+      "targets": ["static", "full", "php"]
     }
   },
   "target": {

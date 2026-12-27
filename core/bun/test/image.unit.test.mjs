@@ -169,15 +169,20 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     filter: 'blob:none',
   };
 
-  test('pins the bases of the static target by digest', () => {
+  test('pins the bases of all image targets by digest', () => {
     const dockerfile = read('ci/Dockerfile');
-    for (const name of ['BUN_IMAGE', 'ORIGIN_IMAGE'])
+    for (const name of [
+      'BUN_IMAGE',
+      'ORIGIN_IMAGE',
+      'PHP_IMAGE',
+      'COMPOSER_IMAGE',
+    ])
       expect(
         dockerfile.match(new RegExp(`^ARG ${name}=(.*)$`, 'm'))?.[1],
       ).toMatch(/@sha256:[0-9a-f]{64}$/);
   });
 
-  test('declares one image that the publisher sends to the Sites project', () => {
+  test('declares static, full, and php images that the publisher sends to the Sites project', () => {
     expect(exists('.keroack/images.json')).toBe(true);
     const descriptor = JSON.parse(read('.keroack/images.json'));
     expect(Object.keys(descriptor).sort()).toEqual([
@@ -186,33 +191,54 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       'schema',
     ]);
     expect(descriptor.schema).toBe(1);
-    expect(Object.keys(descriptor.images)).toEqual(['static']);
-    const image = descriptor.images.static;
-    expect(Object.keys(image).sort()).toEqual([
-      'build_paths',
-      'platforms',
-      'repository',
-    ]);
-    expect(image.repository).toBe(
-      'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-static',
-    );
-    expect(image.platforms).toEqual(['linux/amd64', 'linux/arm64']);
-    expect(image.build_paths.filter((path) => !exists(path))).toEqual([]);
+    expect(Object.keys(descriptor.images)).toEqual(['static', 'full', 'php']);
     expect(exists(descriptor.bake_file)).toBe(true);
-    const { dockerfile } = JSON.parse(read(descriptor.bake_file)).target.static;
-    expect(image.build_paths).toContain(dockerfile);
-    expect(image.build_paths).not.toContain('.keroack/images.json');
-    expect(image.build_paths).not.toContain(descriptor.bake_file);
+    const bakeTargets = JSON.parse(read(descriptor.bake_file)).target;
+
+    const expectedRepositories = {
+      static:
+        'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-static',
+      full: 'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-full',
+      php: 'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-php',
+    };
+    for (const [name, repository] of Object.entries(expectedRepositories)) {
+      const image = descriptor.images[name];
+      expect(Object.keys(image).sort(), name).toEqual([
+        'build_paths',
+        'platforms',
+        'repository',
+      ]);
+      expect(image.repository, name).toBe(repository);
+      expect(image.platforms, name).toEqual(['linux/amd64', 'linux/arm64']);
+      expect(
+        image.build_paths.filter((path) => !exists(path)),
+        name,
+      ).toEqual([]);
+      expect(image.build_paths, name).toContain(bakeTargets[name].dockerfile);
+      expect(image.build_paths, name).not.toContain('.keroack/images.json');
+      expect(image.build_paths, name).not.toContain(descriptor.bake_file);
+    }
+    expect(descriptor.images.full.build_paths).toContain(
+      'ci/lighttpd/fastcgi.conf',
+    );
+    for (const phpPath of [
+      'ci/php/pool.conf',
+      'core/php/composer.json',
+      'core/php/composer.lock',
+      'core/php/language',
+      'core/php/src',
+    ])
+      expect(descriptor.images.php.build_paths).toContain(phpPath);
   });
 
-  test('declares Bake targets for static, full, php, and ci with static as default', () => {
+  test('declares Bake targets for static, full, php, and ci with all published images as default', () => {
     expect(exists('.keroack/images.json')).toBe(true);
     const { bake_file } = JSON.parse(read('.keroack/images.json'));
     expect(exists(bake_file)).toBe(true);
     const bake = JSON.parse(read(bake_file));
     expect(Object.keys(bake).sort()).toEqual(['group', 'target']);
     expect(bake.group).toEqual({
-      default: { targets: ['static'] },
+      default: { targets: ['static', 'full', 'php'] },
     });
     expect(Object.keys(bake.target).sort()).toEqual([
       'ci',
@@ -313,6 +339,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(Object.keys(ci.checks.ci)).toEqual(['paths']);
     expect(ci.checks.ci.paths.length).toBeGreaterThan(0);
     expect(ci.checks.ci.paths).toContain('ci/lighttpd');
+    expect(ci.checks.ci.paths).toContain('ci/php');
     expect(ci.checks.ci.paths.filter((path) => !exists(path))).toEqual([]);
     const buildStage = read('ci/Dockerfile')
       .split(/^FROM /m)
@@ -364,21 +391,25 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(steps('keroack/infra/.github/actions/images')[0].uses).toBe(
       `keroack/infra/.github/actions/images@${infraPin()}`,
     );
+    expect(Object.keys(workflow.on.workflow_dispatch.inputs).sort()).toEqual([
+      'targets',
+      'verify_reproducibility',
+    ]);
     expect(
       steps('actions/upload-artifact').map((step) => ({
         if: step.if,
         with: step.with,
       })),
     ).toEqual([
-      {
-        if: "steps.images.outputs.archive != ''",
+      ...['full', 'php', 'static'].map((target) => ({
+        if: `fromJSON(steps.images.outputs.archives || '{}')['${target}'] != null`,
         with: {
-          path: '${{ steps.images.outputs.archive }}',
+          path: `\${{ fromJSON(steps.images.outputs.archives || '{}')['${target}'] }}`,
           archive: false,
           'retention-days': 1,
           'if-no-files-found': 'error',
         },
-      },
+      })),
       {
         if: "steps.images.outputs.receipt != ''",
         with: {
