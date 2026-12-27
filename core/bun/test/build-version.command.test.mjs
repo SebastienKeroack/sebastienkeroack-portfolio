@@ -38,9 +38,21 @@ test('records the release and source revision without rewriting the inputs', asy
     expect(await manifest.exists(), stdout.toString()).toBe(true);
     expect((await manifest.json()).version).toBe(expected);
     expect(stdout.toString()).toContain(expected);
+    const builtPage = await Bun.file(
+      join(root, 'build/public_html/index.html'),
+    ).text();
+    expect(builtPage).not.toContain('data-site-version');
+    expect(builtPage).toContain(
+      `<small class="site-version" title="${expected}">v2.3.4-rc.1</small>`,
+    );
     expect(await Bun.file(versionPath).text()).toBe(release);
     expect(await Bun.file(packagePath).text()).toBe(metadata);
+    expect(await Bun.file(footer).text()).toBe(footerSource);
   }
+
+  const footer = join(root, 'core/public_html/_footer.html');
+  const footerSource =
+    '<footer><small class="site-version" data-site-version></small></footer>';
 
   try {
     for (const source of [
@@ -51,7 +63,11 @@ test('records the release and source revision without rewriting the inputs', asy
       await Bun.write(join(root, source), Bun.file(join(project, source)));
     }
     const page = join(root, 'core/public_html/index.html');
-    await Bun.write(page, '<h1>Version fixture</h1>');
+    await Bun.write(
+      page,
+      '<h1>Version fixture</h1><!--#include virtual="/_footer.html"-->',
+    );
+    await Bun.write(footer, footerSource);
     await Bun.write(versionPath, release);
     await Bun.write(packagePath, metadata);
     await Bun.write(join(root, '.gitignore'), '/build/\n');

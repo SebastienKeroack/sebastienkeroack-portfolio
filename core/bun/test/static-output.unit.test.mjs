@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 import { bundle } from '../src/internal/bundle.mjs';
+import { buildVersion, parseRelease } from '../src/internal/version.mjs';
 
 const root = resolve(import.meta.dir, '../../..');
 const scratch = join(root, '.cache', 'static-output-tests');
@@ -84,6 +85,9 @@ function inspectHtml(html) {
   let moduleText = '';
   let linkStack = [];
   let hiddenSvgDepth = 0;
+  let hasDataSiteVersion = false;
+  let inSiteVersion = null;
+  const siteVersions = [];
 
   const rewriter = new globalThis.HTMLRewriter()
     .on('*', {
@@ -211,6 +215,27 @@ function inspectHtml(html) {
         moduleText += chunk.text;
       },
     })
+    .on('[data-site-version]', {
+      element() {
+        hasDataSiteVersion = true;
+      },
+    })
+    .on('footer .footer-meta .site-version', {
+      element(element) {
+        const entry = {
+          title: element.getAttribute('title'),
+          text: '',
+        };
+        siteVersions.push(entry);
+        inSiteVersion = entry;
+        element.onEndTag(() => {
+          inSiteVersion = null;
+        });
+      },
+      text(chunk) {
+        if (inSiteVersion) inSiteVersion.text += chunk.text;
+      },
+    })
     .onDocument({
       comments(comment) {
         if (comment.text.trimStart().startsWith('#include'))
@@ -226,11 +251,13 @@ function inspectHtml(html) {
     contactForm,
     hasAnySizeIcon,
     hasAppleTouchIcon,
+    hasDataSiteVersion,
     headings,
     language,
     navToggleLabel,
     ogImage,
     robots,
+    siteVersions,
     tags,
     unnamedLinks,
     unresolvedInclude,
@@ -432,6 +459,51 @@ describe('built static site output', () => {
       expect(css).toContain('clip-path:inset(50%)');
       expect(css).toContain('#header-nav-state:focus-visible');
       expect(css).toContain('label[for=userlang]');
+      expect(css).toContain('.site-version');
+      expect(css).not.toContain('data-site-version');
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  });
+
+  test('injects the version.txt release and build version into footer across full and static profiles', async () => {
+    await mkdir(scratch, { recursive: true });
+    const work = await mkdtemp(join(scratch, 'version-'));
+    const versionPath = join(root, 'version.txt');
+    const expectedRelease = parseRelease(await Bun.file(versionPath).text());
+    const expectedVersion = await buildVersion(versionPath);
+    try {
+      for (const profile of ['full', 'static']) {
+        const out = join(work, profile);
+        const builtVersion = await bundle(join(root, 'core/public_html'), out, {
+          profile,
+        });
+        expect(builtVersion, profile).toBe(expectedVersion);
+
+        const manifest = await Bun.file(
+          join(out, 'bun/public_html.manifest.json'),
+        ).json();
+        expect(manifest.version, profile).toBe(expectedVersion);
+
+        const site = join(out, 'public_html');
+        for (const [name, , heading] of pages) {
+          const html = await Bun.file(join(site, name)).text();
+          const page = inspectHtml(html);
+          expect(page.hasDataSiteVersion, `${profile} ${name}`).toBe(false);
+          if (heading) {
+            expect(page.siteVersions, `${profile} ${name}`).toEqual([
+              { title: expectedVersion, text: expectedRelease },
+            ]);
+            const footer = html.slice(html.indexOf('<footer>'));
+            const cookieIdx = footer.indexOf('class="cookie-links"');
+            const separatorIdx = footer.indexOf('class="h-separator"');
+            const metaIdx = footer.indexOf('class="footer-meta"');
+            expect(cookieIdx, `${profile} ${name}`).toBeGreaterThan(-1);
+            expect(cookieIdx, `${profile} ${name}`).toBeLessThan(separatorIdx);
+            expect(separatorIdx, `${profile} ${name}`).toBeLessThan(metaIdx);
+          }
+        }
+      }
     } finally {
       await rm(work, { recursive: true, force: true });
     }

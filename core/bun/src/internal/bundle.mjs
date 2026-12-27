@@ -95,6 +95,13 @@ async function renderPage(src, pathname, asset, options) {
       form.setAttribute('data-recaptcha-site-key', options.recaptchaSiteKey);
     },
   });
+  rewriter.on('[data-site-version]', {
+    element(element) {
+      element.removeAttribute('data-site-version');
+      element.setAttribute('title', options.version);
+      element.setInnerContent(options.release);
+    },
+  });
 
   async function rewriteUrl(value) {
     if (
@@ -411,13 +418,15 @@ export async function bundle(
 ) {
   const pages = profilePages.get(profile);
   if (!pages) throw new Error(`Unknown site profile: ${profile}`);
+  const version = await buildVersion(versionPath);
   const options = {
     profile,
     recaptchaSiteKey,
+    release: `v${version.split('+', 1)[0]}`,
+    version,
     fragments: new Map(),
     includes: new Map(),
   };
-  const version = await buildVersion(versionPath);
   const name = basename(src);
   await mkdir(out, { recursive: true });
   const work = await mkdtemp(join(out, '.site-'));

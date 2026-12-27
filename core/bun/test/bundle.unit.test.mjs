@@ -472,3 +472,97 @@ test('rejects concurrent mutual SSI include cycles instead of deadlocking', asyn
     await rm(work, { recursive: true, force: true });
   }
 });
+
+test('injects the release and build version into [data-site-version] across profiles and SSI fragments', async () => {
+  await mkdir(scratch, { recursive: true });
+  const work = await mkdtemp(join(scratch, 'site-version-'));
+  const src = join(work, 'public_html');
+  const out = join(work, 'build');
+  const site = join(out, 'public_html');
+  const versionPath = join(work, 'version.txt');
+  const previousOid = Bun.env.PROJECT_GIT_OID;
+  const gitEnv = {
+    PATH: process.env.PATH,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+
+  function git(...args) {
+    const { exitCode, stdout, stderr } = Bun.spawnSync(['git', ...args], {
+      cwd: work,
+      env: gitEnv,
+    });
+    expect(exitCode, stderr.toString()).toBe(0);
+    return stdout.toString().trim();
+  }
+
+  async function expectVersion(expectedRelease, expectedVersion, revision) {
+    if (revision === undefined) delete Bun.env.PROJECT_GIT_OID;
+    else Bun.env.PROJECT_GIT_OID = revision;
+
+    for (const profile of ['full', 'static']) {
+      const built = await bundle(src, out, { profile, versionPath });
+      expect(built, profile).toBe(expectedVersion);
+
+      const enHtml = await Bun.file(join(site, 'en', 'index.html')).text();
+      const frHtml = await Bun.file(join(site, 'fr', 'index.html')).text();
+      for (const [label, html] of [
+        [`${profile} en`, enHtml],
+        [`${profile} fr`, frHtml],
+      ]) {
+        expect(html, label).not.toContain('data-site-version');
+        expect(html, label).toContain(
+          `<small class="site-version" title="${expectedVersion}">${expectedRelease}</small>`,
+        );
+      }
+      expect(enHtml, profile).toContain(
+        `<span class="badge" title="${expectedVersion}">${expectedRelease}</span>`,
+      );
+      expect(enHtml, profile).not.toContain('>dev<');
+    }
+  }
+
+  try {
+    await Bun.write(join(work, '.gitignore'), '/build/\n');
+    await Bun.write(
+      join(src, '_footer.html'),
+      '<footer><small class="site-version" data-site-version></small></footer>',
+    );
+    await Bun.write(
+      join(src, 'en', 'index.shtml'),
+      '<main><span class="badge" data-site-version>dev</span></main>' +
+        '<!--#include virtual="/_footer.html"-->',
+    );
+    await Bun.write(
+      join(src, 'fr', 'index.shtml'),
+      '<main>Accueil</main><!--#include virtual="/_footer.html"-->',
+    );
+
+    await Bun.write(versionPath, 'v1.4.2\n');
+    await expectVersion('v1.4.2', '1.4.2+unknown');
+    await expectVersion('v1.4.2', '1.4.2+abc1234', 'abc1234');
+
+    await Bun.write(versionPath, 'v2.3.4-rc.1\n');
+    git('init', '--quiet');
+    git('add', '.');
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.invalid',
+      'commit',
+      '--quiet',
+      '-m',
+      'fixture',
+    );
+    const oid = git('rev-parse', '--short', 'HEAD');
+    await expectVersion('v2.3.4-rc.1', `2.3.4-rc.1+${oid}`, 'abc1234');
+
+    await Bun.write(join(src, 'en', 'dirty.html'), '<p>Dirty</p>');
+    await expectVersion('v2.3.4-rc.1', `2.3.4-rc.1+${oid}.dirty`);
+  } finally {
+    if (previousOid === undefined) delete Bun.env.PROJECT_GIT_OID;
+    else Bun.env.PROJECT_GIT_OID = previousOid;
+    await rm(work, { recursive: true, force: true });
+  }
+});
