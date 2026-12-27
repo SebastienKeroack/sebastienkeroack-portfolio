@@ -189,6 +189,7 @@ final class Contact {
       if ($delivered) {
         $mail->clearAddresses();
         $mail->clearReplyTos();
+        $mail->clearCustomHeaders();
         $confirmed = $this->sendConfirmationToUser($mail);
       }
     } catch (PHPMailerException) {
@@ -211,6 +212,11 @@ final class Contact {
     PHPMailer::setLanguage(Lang::get('lang_code'));
     $mail->Username = $_ENV['SMTP_USERNAME'] ?? '';
     $mail->setFrom($mail->Username, $_ENV['SMTP_NAME'] ?? '');
+    $domain = strrchr($mail->Username, '@');
+    if ($domain !== false && strlen($domain) > 1) {
+      $mail->Hostname = strtolower(substr($domain, 1));
+    }
+    $mail->XMailer = null;
     $mail->isSMTP();
     $mail->SMTPKeepAlive = true;
     $mail->Timeout = 8;
@@ -245,6 +251,7 @@ final class Contact {
 
   private function sendConfirmationToUser(PHPMailer $mail): bool {
     $mail->addAddress($this->email, $this->name);
+    $mail->addCustomHeader('Auto-Submitted', 'auto-replied');
     $mail->Subject = Lang::get('mail_contact_form_subject_confirmation');
     $mail->Body = Lang::get('mail_contact_form_message_confirmation');
     return $mail->send();

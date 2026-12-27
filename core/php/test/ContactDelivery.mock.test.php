@@ -205,3 +205,78 @@ it(
     }
   },
 );
+
+it(
+  'aligns Message-ID and EHLO hostname with the sender domain, omits X-Mailer, and marks only confirmations Auto-Submitted',
+  function () {
+    $post = $_POST;
+    $environment = $_ENV;
+    $server = $_SERVER;
+
+    $_SERVER['SERVER_NAME'] = 'localhost';
+    $_POST = [
+      'g-recaptcha-response' => 'fixture',
+      'name' => 'Example',
+      'email' => 'submitter@example.test',
+      'subject' => 'Hello',
+      'message' => 'Real inquiry body.',
+    ];
+    $_ENV = [
+      'SMTP_USERNAME' => 'donotreply@SebastienKeroack.com',
+      'SMTP_NAME' => 'Sébastien Kéroack',
+      'SMTP_PASSWORD' => 'fixture-password',
+      'SMTP_HOST' => 'smtp.forwardemail.net',
+      'SMTP_CONTACT_RECIPIENT' => 'contact@sebastienkeroack.com',
+    ];
+
+    try {
+      Lang::initialize('en');
+      $mail = new class extends PHPMailer {
+        /** @var list<string> */
+        public array $headers = [];
+
+        public function __construct() {
+          parent::__construct(true);
+        }
+
+        #[\Override]
+        public function send(): bool {
+          if (!$this->preSend()) {
+            return false;
+          }
+          $this->headers[] = $this->MIMEHeader;
+          return true;
+        }
+
+        #[\Override]
+        public function smtpClose(): void {
+          // No network socket opened by preSend().
+        }
+      };
+
+      $form = new Contact(static fn(): bool => true, $mail);
+      $form->submit();
+
+      expect($form->toHTML())->toContain("data-value='true'");
+      expect($mail->Hostname)->toBe('sebastienkeroack.com');
+      expect($mail->headers)->toHaveCount(2);
+
+      [$webmasterHeaders, $confirmationHeaders] = $mail->headers;
+      expect($webmasterHeaders)
+        ->toMatch('/^Message-ID: <[^@\r\n]+@sebastienkeroack\.com>\r\n/m')
+        ->not->toContain('@localhost')
+        ->not->toContain('X-Mailer:')
+        ->not->toContain('Auto-Submitted:');
+      expect($confirmationHeaders)
+        ->toMatch('/^Message-ID: <[^@\r\n]+@sebastienkeroack\.com>\r\n/m')
+        ->not->toContain('@localhost')
+        ->not->toContain('X-Mailer:')
+        ->toMatch('/^Auto-Submitted: auto-replied\r\n/m');
+    } finally {
+      $_POST = $post;
+      $_ENV = $environment;
+      $_SERVER = $server;
+      Lang::clear();
+    }
+  },
+);
