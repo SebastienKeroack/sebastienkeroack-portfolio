@@ -116,6 +116,40 @@ test('records the release and source revision without rewriting the inputs', asy
         join(root, 'build/static/bun/public_html.manifest.json'),
       ).exists(),
     ).toBe(true);
+    expect(
+      await Bun.file(join(root, 'build/static/runtime/contact.json')).exists(),
+    ).toBe(false);
+
+    const fullDefault = Bun.spawnSync(
+      [
+        process.execPath,
+        join(root, 'core/bun/src/build.mjs'),
+        'full',
+        'build/full',
+      ],
+      { cwd: scratch, env },
+    );
+    expect(fullDefault.exitCode, fullDefault.stderr.toString()).toBe(0);
+    expect(
+      await Bun.file(join(root, 'build/full/runtime/contact.json')).text(),
+    ).toBe('{"recaptchaSiteKey":""}\n');
+
+    const fullConfigured = Bun.spawnSync(
+      [
+        process.execPath,
+        join(root, 'core/bun/src/build.mjs'),
+        'full',
+        'build/full',
+      ],
+      {
+        cwd: scratch,
+        env: { ...env, RECAPTCHA_SITE_KEY: 'fixture-env-key' },
+      },
+    );
+    expect(fullConfigured.exitCode, fullConfigured.stderr.toString()).toBe(0);
+    expect(
+      await Bun.file(join(root, 'build/full/runtime/contact.json')).text(),
+    ).toBe('{"recaptchaSiteKey":"fixture-env-key"}\n');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

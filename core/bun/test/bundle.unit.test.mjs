@@ -17,14 +17,16 @@ test.each(['directory', 'manifest', 'publisher'])(
     const page = join(out, 'public_html', 'index.html');
     const compressedPage = join(out, 'compressed', 'br', 'index.html');
     const compressedConf = join(out, 'compressed', 'precompressed.conf');
+    const runtimeConfig = join(out, 'runtime', 'contact.json');
     const metadata = join(out, 'bun', 'public_html.manifest.json');
     const previousHtml =
       '<h1>Previous build</h1>' + '<p>Previous content repeated.</p>'.repeat(4);
     try {
       await Bun.write(source, previousHtml);
-      await bundle(src, out);
+      await bundle(src, out, { recaptchaSiteKey: 'previous-key' });
       const previous = await Bun.file(metadata).text();
       const previousConf = await Bun.file(compressedConf).text();
+      const previousRuntime = await Bun.file(runtimeConfig).text();
       if (blocked === 'directory') {
         await rename(join(out, 'bun'), join(work, 'previous-metadata'));
         await Bun.write(join(out, 'bun'), 'Existing file');
@@ -43,12 +45,15 @@ test.each(['directory', 'manifest', 'publisher'])(
         '<h1>Unpublished build</h1>' +
           '<p>Unpublished content repeated.</p>'.repeat(4),
       );
-      await expect(bundle(src, out)).rejects.toThrow();
+      await expect(
+        bundle(src, out, { recaptchaSiteKey: 'unpublished-key' }),
+      ).rejects.toThrow();
       expect(await Bun.file(page).text()).toBe(previousHtml);
       expect(
         brotliDecompressSync(await Bun.file(compressedPage).bytes()).toString(),
       ).toBe(previousHtml);
       expect(await Bun.file(compressedConf).text()).toBe(previousConf);
+      expect(await Bun.file(runtimeConfig).text()).toBe(previousRuntime);
       if (blocked === 'directory') {
         expect(await Bun.file(join(out, 'bun')).text()).toBe('Existing file');
       } else if (blocked === 'manifest') {
@@ -84,6 +89,9 @@ test('leaves no served site when the first manifest cannot be published', async 
     expect(
       await Bun.file(join(out, 'compressed', 'precompressed.conf')).exists(),
     ).toBe(false);
+    expect(await Bun.file(join(out, 'runtime', 'contact.json')).exists()).toBe(
+      false,
+    );
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -171,12 +179,13 @@ test('builds contact affordances and assets for the selected profile', async () 
     );
     await Bun.write(
       join(src, 'en', '_contact-full.html'),
-      '<form id="contact-form" data-recaptcha-site-key></form>' +
+      '<form id="contact-form"></form>' +
         '<script type="module" src="/assets/contact.mjs"></script>',
     );
 
     await Bun.write(join(src, 'en', 'submit.php'), '<?php echo 1;');
     const php = Bun.file(join(out, 'public_html', 'en', 'submit.php'));
+    const runtimeConfig = Bun.file(join(out, 'runtime', 'contact.json'));
 
     // The frontend controller does not belong to the static build's asset graph.
     await bundle(src, out, { profile: 'static' });
@@ -184,17 +193,28 @@ test('builds contact affordances and assets for the selected profile', async () 
       '<p id="contact-details">Links</p>',
     );
     expect(await php.exists()).toBe(false);
+    expect(await runtimeConfig.exists()).toBe(false);
 
     await Bun.write(script, 'console.log("contact");');
+    await bundle(src, out, { profile: 'full' });
+    expect(await runtimeConfig.text()).toBe('{"recaptchaSiteKey":""}\n');
+
     await bundle(src, out, {
       profile: 'full',
       recaptchaSiteKey: 'public-fixture',
     });
     const html = await page.text();
-    expect(html).toContain('data-recaptcha-site-key="public-fixture"');
+    expect(html).not.toContain('data-recaptcha-site-key');
+    expect(html).not.toContain('public-fixture');
     expect(html).toMatch(/src="\/assets\/[a-z0-9]+\.min\.js"/);
     expect(html).not.toContain('contact-details');
     expect(await php.exists()).toBe(true);
+    expect(await runtimeConfig.text()).toBe(
+      '{"recaptchaSiteKey":"public-fixture"}\n',
+    );
+
+    await bundle(src, out, { profile: 'static' });
+    expect(await runtimeConfig.exists()).toBe(false);
     await expect(bundle(src, out, { profile: 'typo' })).rejects.toThrow(
       'Unknown site profile',
     );

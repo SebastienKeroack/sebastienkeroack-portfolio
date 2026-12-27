@@ -18,53 +18,87 @@ function eventTarget() {
   };
 }
 
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function createContactHarness({ fetch, lang = 'en', storage } = {}) {
+  const page = { dataset: { theme: 'light' }, lang, dir: 'ltr' };
+  const fields = new Map([
+    ['subject', { ...eventTarget(), value: '' }],
+    ['message', { ...eventTarget(), value: '' }],
+  ]);
+  const button = { disabled: true, style: {}, textContent: 'Submit' };
+  const captcha = {};
+  const status = { setAttribute: mock() };
+  const script = Object.assign(new EventTarget(), { dataset: {} });
+  const frame = Object.assign(eventTarget(), {
+    hidden: true,
+    before: mock(),
+  });
+  const elements = new Map([
+    ['iframe', frame],
+    ['.verification-choice', {}],
+    ['button[type="submit"]', button],
+    ['.g-recaptcha', captcha],
+  ]);
+  const form = Object.assign(new EventTarget(), {
+    dataset: {
+      submittedLabel: lang === 'fr' ? 'Soumis\u00a0!' : 'Submitted!',
+      errorLabel: lang === 'fr' ? 'Réessayez.' : 'Try again.',
+    },
+    elements: { namedItem: (name) => fields.get(name) },
+    querySelector: (selector) => elements.get(selector),
+  });
+  const document = {
+    ...eventTarget(),
+    documentElement: page,
+    getElementById: () => form,
+    createElement: (tag) => (tag === 'p' ? status : script),
+    head: { append: mock() },
+  };
+  const grecaptcha = {
+    enterprise: { render: mock(() => 0), reset: mock() },
+  };
+  let repaint;
+  const observe = mock();
+  const browser = {
+    document,
+    fetch,
+    getComputedStyle: () => ({ width: '80px' }),
+    grecaptcha,
+    MutationObserver: class {
+      constructor(callback) {
+        repaint = callback;
+      }
+      observe = observe;
+    },
+    URLSearchParams,
+  };
+  if (storage) {
+    Object.defineProperty(browser, 'localStorage', { get: storage });
+  }
+  return {
+    browser,
+    button,
+    document,
+    fields,
+    form,
+    frame,
+    grecaptcha,
+    observe,
+    page,
+    repaint: () => repaint(),
+    script,
+    status,
+  };
+}
+
 test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
   'the Contact form retries and themes the result with storage mode %s',
   async (fault) => {
-    const page = { dataset: { theme: 'light' }, lang: 'fr', dir: 'ltr' };
-    const fields = new Map([
-      ['subject', { ...eventTarget(), value: '' }],
-      ['message', { ...eventTarget(), value: '' }],
-    ]);
     const drafts = new Map([
       ['undefined-store-subject', 'Saved subject'],
       ['undefined-store-message', 'Saved message'],
     ]);
-    const button = { disabled: true, style: {}, textContent: 'Soumettre' };
-    const captcha = {};
-    const status = { setAttribute: mock() };
-    const script = Object.assign(new EventTarget(), { dataset: {} });
-    const frame = Object.assign(eventTarget(), {
-      hidden: true,
-      before: mock(),
-    });
-    const elements = new Map([
-      ['iframe', frame],
-      ['.verification-choice', {}],
-      ['button[type="submit"]', button],
-      ['.g-recaptcha', captcha],
-    ]);
-    const form = Object.assign(new EventTarget(), {
-      dataset: {
-        recaptchaSiteKey: 'fake-public-key',
-        submittedLabel: 'Soumis !',
-        errorLabel: 'Réessayez.',
-      },
-      elements: { namedItem: (name) => fields.get(name) },
-      querySelector: (selector) => elements.get(selector),
-    });
-    const document = {
-      ...eventTarget(),
-      documentElement: page,
-      getElementById: () => form,
-      createElement: (tag) => (tag === 'p' ? status : script),
-      head: { append: mock() },
-    };
-    const grecaptcha = {
-      enterprise: { render: mock(() => 0), reset: mock() },
-    };
-    let repaint;
-    const observe = mock();
     function storageMethod(method, action) {
       if (method === fault)
         throw new DOMException(
@@ -73,29 +107,38 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
         );
       return action();
     }
-    const browser = {
+    const fetchConfig = mock(async () => ({
+      ok: true,
+      json: async () => ({ recaptchaSiteKey: '  fake-public-key  ' }),
+    }));
+    const {
+      browser,
+      button,
       document,
-      getComputedStyle: () => ({ width: '80px' }),
+      fields,
+      form,
+      frame,
       grecaptcha,
-      get localStorage() {
-        return storageMethod('access', () => ({
+      observe,
+      page,
+      repaint,
+      script,
+      status,
+    } = createContactHarness({
+      fetch: fetchConfig,
+      lang: 'fr',
+      storage: () =>
+        storageMethod('access', () => ({
           getItem: (key) => storageMethod('getItem', () => drafts.get(key)),
           setItem: (key, value) =>
             storageMethod('setItem', () => drafts.set(key, value)),
           removeItem: (key) =>
             storageMethod('removeItem', () => drafts.delete(key)),
-        }));
-      },
-      MutationObserver: class {
-        constructor(callback) {
-          repaint = callback;
-        }
-        observe = observe;
-      },
-      URLSearchParams,
-    };
+        })),
+    });
     const source = await bundle.text();
     expect(() => runInNewContext(source, browser)).not.toThrow();
+    expect(fetchConfig).not.toHaveBeenCalled();
     expect(document.head.append).not.toHaveBeenCalled();
     expect(fields.get('subject').value).toBe('');
     fields.get('subject').value = 'Private text';
@@ -104,9 +147,16 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
     fields.get('subject').value = '';
     page.dataset.cookieChoices = 'drafts';
     document.dispatchEvent(new Event('cookiechoices'));
+    expect(fetchConfig).not.toHaveBeenCalled();
     expect(document.head.append).not.toHaveBeenCalled();
     page.dataset.cookieChoices = 'drafts verification';
     document.dispatchEvent(new Event('cookiechoices'));
+    await flush();
+    expect(fetchConfig).toHaveBeenCalledTimes(1);
+    expect(fetchConfig).toHaveBeenCalledWith('/contact-config.json', {
+      cache: 'no-cache',
+      credentials: 'omit',
+    });
     expect(document.head.append).toHaveBeenCalledWith(script);
     expect(observe).toHaveBeenCalledWith(page, {
       attributeFilter: ['data-theme'],
@@ -193,7 +243,7 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
     expect(submit()).toBe(true);
     expect(() => loadResult('true')).not.toThrow();
     expect(frame.hidden).toBe(false);
-    expect(button.textContent).toBe('Soumis !');
+    expect(button.textContent).toBe('Soumis\u00a0!');
     expect(status.hidden).toBe(true);
     expect(drafts.size).toBe(['access', 'removeItem'].includes(fault) ? 2 : 0);
     expect(submit()).toBe(false);
@@ -201,59 +251,68 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
 );
 
 test.each([
-  ['missing', undefined],
-  ['empty', ''],
-  ['blank', '   '],
+  [
+    'network error',
+    () =>
+      mock(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+  ],
+  [
+    'non-OK HTTP status',
+    () => {
+      const json = mock();
+      return Object.assign(
+        mock(async () => ({ ok: false, status: 503, json })),
+        { json },
+      );
+    },
+  ],
+  [
+    'invalid JSON',
+    () =>
+      mock(async () => ({
+        ok: true,
+        json: async () => {
+          throw new SyntaxError('Unexpected token');
+        },
+      })),
+  ],
+  ['null JSON', () => mock(async () => ({ ok: true, json: async () => null }))],
+  [
+    'missing site key',
+    () => mock(async () => ({ ok: true, json: async () => ({}) })),
+  ],
+  [
+    'non-string site key',
+    () =>
+      mock(async () => ({
+        ok: true,
+        json: async () => ({ recaptchaSiteKey: 123 }),
+      })),
+  ],
+  [
+    'empty site key',
+    () =>
+      mock(async () => ({
+        ok: true,
+        json: async () => ({ recaptchaSiteKey: '' }),
+      })),
+  ],
+  [
+    'blank site key',
+    () =>
+      mock(async () => ({
+        ok: true,
+        json: async () => ({ recaptchaSiteKey: '   ' }),
+      })),
+  ],
 ])(
-  'surfaces the form error without loading reCAPTCHA when the site key is %s',
-  async (_, siteKey) => {
-    const page = { dataset: { theme: 'light' }, lang: 'en', dir: 'ltr' };
-    const fields = new Map([
-      ['subject', { ...eventTarget(), value: '' }],
-      ['message', { ...eventTarget(), value: '' }],
-    ]);
-    const button = { disabled: true, style: {}, textContent: 'Submit' };
-    const status = { setAttribute: mock() };
-    const script = Object.assign(new EventTarget(), { dataset: {} });
-    const frame = Object.assign(eventTarget(), {
-      hidden: true,
-      before: mock(),
-    });
-    const elements = new Map([
-      ['iframe', frame],
-      ['.verification-choice', {}],
-      ['button[type="submit"]', button],
-      ['.g-recaptcha', {}],
-    ]);
-    const dataset = {
-      submittedLabel: 'Submitted!',
-      errorLabel: 'Try again.',
-    };
-    if (siteKey !== undefined) dataset.recaptchaSiteKey = siteKey;
-    const form = Object.assign(new EventTarget(), {
-      dataset,
-      elements: { namedItem: (name) => fields.get(name) },
-      querySelector: (selector) => elements.get(selector),
-    });
-    const document = {
-      ...eventTarget(),
-      documentElement: page,
-      getElementById: () => form,
-      createElement: (tag) => (tag === 'p' ? status : script),
-      head: { append: mock() },
-    };
-    const grecaptcha = {
-      enterprise: { render: mock(() => 0), reset: mock() },
-    };
-    const browser = {
-      document,
-      getComputedStyle: () => ({ width: '80px' }),
-      grecaptcha,
-      MutationObserver: class {
-        observe = mock();
-      },
-      URLSearchParams,
-    };
+  'surfaces the form error without loading reCAPTCHA on %s',
+  async (_, makeFetch) => {
+    const fetchConfig = makeFetch();
+    const { browser, document, grecaptcha, page, status } =
+      createContactHarness({ fetch: fetchConfig });
 
     const source = await bundle.text();
     expect(() => runInNewContext(source, browser)).not.toThrow();
@@ -261,66 +320,101 @@ test.each([
 
     page.dataset.cookieChoices = 'verification';
     document.dispatchEvent(new Event('cookiechoices'));
+    await flush();
 
+    expect(fetchConfig).toHaveBeenCalledTimes(1);
+    expect(fetchConfig).toHaveBeenCalledWith('/contact-config.json', {
+      cache: 'no-cache',
+      credentials: 'omit',
+    });
     expect(status.hidden).toBe(false);
     expect(document.head.append).not.toHaveBeenCalled();
     expect(browser.recaptchaOnLoad).toBeUndefined();
     expect(grecaptcha.enterprise.render).not.toHaveBeenCalled();
+    if (fetchConfig.json) expect(fetchConfig.json).not.toHaveBeenCalled();
   },
 );
 
-test('does not call grecaptcha.enterprise.reset when no widget was rendered', async () => {
-  const page = { dataset: { theme: 'light' }, lang: 'en', dir: 'ltr' };
-  const fields = new Map([
-    ['subject', { ...eventTarget(), value: '' }],
-    ['message', { ...eventTarget(), value: '' }],
-  ]);
-  const button = { disabled: true, style: {}, textContent: 'Submit' };
-  const status = { setAttribute: mock() };
-  const script = Object.assign(new EventTarget(), { dataset: {} });
-  const frame = Object.assign(eventTarget(), {
-    hidden: true,
-    before: mock(),
+test('ignores an in-flight config fetch when verification is revoked', async () => {
+  const pending = Promise.withResolvers();
+  const fetchConfig = mock(() => pending.promise);
+  const { browser, document, grecaptcha, page, status } = createContactHarness({
+    fetch: fetchConfig,
   });
-  const elements = new Map([
-    ['iframe', frame],
-    ['.verification-choice', {}],
-    ['button[type="submit"]', button],
-    ['.g-recaptcha', {}],
-  ]);
-  const form = Object.assign(new EventTarget(), {
-    dataset: {
-      recaptchaSiteKey: 'fake-public-key',
-      submittedLabel: 'Submitted!',
-      errorLabel: 'Try again.',
-    },
-    elements: { namedItem: (name) => fields.get(name) },
-    querySelector: (selector) => elements.get(selector),
-  });
-  const document = {
-    ...eventTarget(),
-    documentElement: page,
-    getElementById: () => form,
-    createElement: (tag) => (tag === 'p' ? status : script),
-    head: { append: mock() },
-  };
-  const grecaptcha = {
-    enterprise: { render: mock(() => undefined), reset: mock() },
-  };
-  const browser = {
-    document,
-    getComputedStyle: () => ({ width: '80px' }),
-    grecaptcha,
-    MutationObserver: class {
-      observe = mock();
-    },
-    URLSearchParams,
-  };
 
   const source = await bundle.text();
   runInNewContext(source, browser);
   page.dataset.cookieChoices = 'verification';
   document.dispatchEvent(new Event('cookiechoices'));
+  expect(fetchConfig).toHaveBeenCalledTimes(1);
+
+  page.dataset.cookieChoices = '';
+  document.dispatchEvent(new Event('cookiechoices'));
+  pending.resolve({
+    ok: true,
+    json: async () => ({ recaptchaSiteKey: 'fake-public-key' }),
+  });
+  await flush();
+
+  expect(document.head.append).not.toHaveBeenCalled();
+  expect(browser.recaptchaOnLoad).toBeUndefined();
+  expect(grecaptcha.enterprise.render).not.toHaveBeenCalled();
+  expect(status.hidden).toBe(true);
+});
+
+test('ignores a superseded config fetch when verification is toggled while in flight', async () => {
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const fetchConfig = mock()
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise);
+  const { browser, document, grecaptcha, page } = createContactHarness({
+    fetch: fetchConfig,
+  });
+
+  const source = await bundle.text();
+  runInNewContext(source, browser);
+  page.dataset.cookieChoices = 'verification';
+  document.dispatchEvent(new Event('cookiechoices'));
+  page.dataset.cookieChoices = '';
+  document.dispatchEvent(new Event('cookiechoices'));
+  page.dataset.cookieChoices = 'verification';
+  document.dispatchEvent(new Event('cookiechoices'));
+
+  first.resolve({
+    ok: true,
+    json: async () => ({ recaptchaSiteKey: 'stale-key' }),
+  });
+  await flush();
+  expect(document.head.append).not.toHaveBeenCalled();
+
+  second.resolve({
+    ok: true,
+    json: async () => ({ recaptchaSiteKey: 'fresh-key' }),
+  });
+  await flush();
+  expect(document.head.append).toHaveBeenCalledTimes(1);
+  browser.recaptchaOnLoad();
+  expect(grecaptcha.enterprise.render.mock.calls[0][1].sitekey).toBe(
+    'fresh-key',
+  );
+});
+
+test('does not call grecaptcha.enterprise.reset when no widget was rendered', async () => {
+  const { browser, document, form, frame, grecaptcha, page, status } =
+    createContactHarness({
+      fetch: mock(async () => ({
+        ok: true,
+        json: async () => ({ recaptchaSiteKey: 'fake-public-key' }),
+      })),
+    });
+  grecaptcha.enterprise.render = mock(() => undefined);
+
+  const source = await bundle.text();
+  runInNewContext(source, browser);
+  page.dataset.cookieChoices = 'verification';
+  document.dispatchEvent(new Event('cookiechoices'));
+  await flush();
   browser.recaptchaOnLoad();
 
   const [, challenge] = grecaptcha.enterprise.render.mock.calls[0];

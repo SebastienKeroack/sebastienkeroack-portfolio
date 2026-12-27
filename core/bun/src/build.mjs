@@ -8,7 +8,7 @@ const version = await bundle(
   resolve(root, process.argv[3] || 'build'),
   {
     profile: process.argv[2],
-    recaptchaSiteKey: Bun.env.RECAPTCHA_SITE_KEY || undefined,
+    recaptchaSiteKey: Bun.env.RECAPTCHA_SITE_KEY ?? '',
   },
 );
 console.log(`Built portfolio ${version}`);

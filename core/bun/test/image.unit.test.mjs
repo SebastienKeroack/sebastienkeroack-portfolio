@@ -127,6 +127,35 @@ describe('the Lighttpd configuration', () => {
       'include "/var/www/compressed/precompressed.conf"',
     );
   });
+
+  test('serves /contact-config.json with scoped symlink following and no-store JSON headers', () => {
+    const config = read('ci/lighttpd/lighttpd.conf');
+    const fastcgi = read('ci/lighttpd/fastcgi.conf');
+    expect(config).toMatch(/^server\.follow-symlink = "disable"$/m);
+    expect(config).not.toContain('server.follow-symlink = "enable"');
+    expect(config).toMatch(
+      /\$HTTP\["url"\] !~ "\(\?i\)\[\.\]\(\?:[^"]*json[^"]*\)\$"/,
+    );
+
+    const block = fastcgi.match(
+      /\$HTTP\["url"\] == "\/contact-config\.json"\s*\{[^}]*\}/,
+    )?.[0];
+    expect(block).toBeDefined();
+    expect(block).toContain('server.follow-symlink = "enable"');
+    expect(
+      fastcgi.match(/server\.follow-symlink\s*=\s*"enable"/g),
+    ).toHaveLength(1);
+    expect(block).toContain(
+      'mimetype.assign = (".json" => "application/json; charset=utf-8")',
+    );
+    expect(block).toContain(
+      'alias.url = ("/contact-config.json" => "/etc/portfolio/runtime/contact.json")',
+    );
+    expect(block).toContain('"Cache-Control" => "no-store, no-transform"');
+    expect(block).toContain(
+      "\"Content-Security-Policy\" => \"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'\"",
+    );
+  });
 });
 
 // The Docker build omits source-control metadata and the recipe itself.
@@ -176,7 +205,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(image.build_paths).not.toContain(descriptor.bake_file);
   });
 
-  test('declares static and ci Bake targets with platforms owned by the descriptor', () => {
+  test('declares Bake targets for static, full, php, and ci with static as default', () => {
     expect(exists('.keroack/images.json')).toBe(true);
     const { bake_file } = JSON.parse(read('.keroack/images.json'));
     expect(exists(bake_file)).toBe(true);
@@ -185,11 +214,26 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(bake.group).toEqual({
       default: { targets: ['static'] },
     });
-    expect(Object.keys(bake.target).sort()).toEqual(['ci', 'static']);
+    expect(Object.keys(bake.target).sort()).toEqual([
+      'ci',
+      'full',
+      'php',
+      'static',
+    ]);
     expect(bake.target.static).toEqual({
       context: '.',
       dockerfile: 'ci/Dockerfile',
       target: 'runtime-static',
+    });
+    expect(bake.target.full).toEqual({
+      context: '.',
+      dockerfile: 'ci/Dockerfile',
+      target: 'runtime-full',
+    });
+    expect(bake.target.php).toEqual({
+      context: '.',
+      dockerfile: 'ci/Dockerfile',
+      target: 'runtime-php',
     });
     expect(bake.target.ci).toEqual({
       context: '.',
@@ -198,7 +242,23 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     });
     const dockerfile = read('ci/Dockerfile');
     expect(dockerfile).toMatch(/^FROM \S+ AS runtime-static$/m);
+    expect(dockerfile).toMatch(/^FROM \S+ AS runtime-full$/m);
+    expect(dockerfile).toMatch(/^FROM \S+ AS runtime-php$/m);
     expect(dockerfile).toMatch(/^FROM \S+ AS ci$/m);
+    expect(dockerfile).not.toContain('validated-site');
+
+    const runtimeFull = dockerfile
+      .split(/^FROM /m)
+      .find((stage) => /^\S+ AS runtime-full$/m.test(stage));
+    expect(runtimeFull).toContain(
+      'COPY --from=site /workspace/build/public_html /var/www/public_html',
+    );
+    expect(runtimeFull).toContain(
+      'COPY --from=site /workspace/build/compressed /var/www/compressed',
+    );
+    expect(runtimeFull).toContain(
+      'COPY --from=site /workspace/build/runtime/contact.json /etc/portfolio/runtime/contact.json',
+    );
   });
 
   test('caches Java independently and validates the tested workspace', () => {

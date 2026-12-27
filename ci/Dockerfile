@@ -139,15 +139,11 @@ COPY --from=site-static /workspace/build/public_html /var/www/public_html
 COPY --from=site-static /workspace/build/compressed /var/www/compressed
 CMD ["/etc/portfolio/lighttpd.conf"]
 
-FROM build AS validated-site
+FROM frontend AS runtime-full
 
 COPY --from=site /workspace/build/public_html /var/www/public_html
 COPY --from=site /workspace/build/compressed /var/www/compressed
-
-FROM frontend AS runtime-full
-
-COPY --from=validated-site /var/www/public_html /var/www/public_html
-COPY --from=validated-site /var/www/compressed /var/www/compressed
+COPY --from=site /workspace/build/runtime/contact.json /etc/portfolio/runtime/contact.json
 COPY ci/lighttpd/fastcgi.conf /etc/portfolio/
 CMD ["/etc/portfolio/fastcgi.conf"]
 

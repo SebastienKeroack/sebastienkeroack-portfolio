@@ -27,6 +27,7 @@ let verified = false;
 let pending = false;
 let submitted = false;
 let widget;
+let verificationLoad = 0;
 
 function updateButton() {
   button.disabled = !verified || pending || submitted;
@@ -87,8 +88,24 @@ result.addEventListener('load', () => {
   }
 });
 
-function loadVerification() {
-  const siteKey = form.dataset.recaptchaSiteKey?.trim();
+async function loadVerification() {
+  const load = ++verificationLoad;
+  let siteKey = '';
+  try {
+    const response = await fetch('/contact-config.json', {
+      cache: 'no-cache',
+      credentials: 'omit',
+    });
+    if (response.ok) {
+      const config = await response.json();
+      if (typeof config?.recaptchaSiteKey === 'string') {
+        siteKey = config.recaptchaSiteKey.trim();
+      }
+    }
+  } catch {
+    // Network failures and malformed JSON surface the form error below.
+  }
+  if (load !== verificationLoad || !allowVerification) return;
   if (!siteKey) {
     status.hidden = false;
     return;
@@ -137,7 +154,7 @@ function applyChoices() {
   const changed = allow !== allowVerification;
   allowVerification = allow;
   form.querySelector('.verification-choice').hidden = allow;
-  if (changed && allow) loadVerification();
+  if (changed && allow) void loadVerification();
   if (!allow) verify(false);
 }
 

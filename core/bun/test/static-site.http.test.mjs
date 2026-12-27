@@ -24,6 +24,8 @@ const contactCsp =
   "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
 const contactSubmitCsp =
   "default-src 'self'; style-src 'self'; img-src 'self'; frame-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
+const contactConfigCsp =
+  "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'";
 
 function expectSecurityHeaders(
   response,
@@ -469,6 +471,33 @@ describe.skipIf(!base)('the static profile', () => {
 });
 
 describe.skipIf(!full)('the full contact profile', () => {
+  test('serves runtime /contact-config.json with strict no-store JSON headers and rejects subpaths', async () => {
+    const response = await fetch(new URL('/contact-config.json', full), {
+      redirect: 'manual',
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe(
+      'application/json; charset=utf-8',
+    );
+    expect(response.headers.get('cache-control')).toBe(
+      'no-store, no-transform',
+    );
+    expectSecurityHeaders(response, '/contact-config.json', {
+      csp: contactConfigCsp,
+    });
+    const config = await response.json();
+    expect(Object.keys(config)).toEqual(['recaptchaSiteKey']);
+    expect(typeof config.recaptchaSiteKey).toBe('string');
+
+    const subpath = await fetch(new URL('/contact-config.json/foo', full), {
+      redirect: 'manual',
+    });
+    expect(subpath.status).toBe(404);
+    expect(subpath.headers.get('content-type')).not.toContain(
+      'application/json',
+    );
+  });
+
   const feedbackByLocale = {
     en: 'Please enter a valid subject.',
     fr: 'veuillez saisir un sujet valide.',
@@ -484,7 +513,7 @@ describe.skipIf(!full)('the full contact profile', () => {
       expect(html).toContain('value="drafts"');
       expect(html).not.toMatch(/tabindex="[1-9]/);
       expect(html).toContain('href="#social-links"');
-      expect(html).toMatch(/data-recaptcha-site-key="[^"]+"/);
+      expect(html).not.toContain('data-recaptcha-site-key');
       expect(html).toMatch(/src="\/assets\/scripts\/forms\/[^"]+\.min\.js"/);
       expect(html).not.toContain('id="contact-details"');
       const endpoint = new URL(

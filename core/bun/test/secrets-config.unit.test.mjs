@@ -29,8 +29,6 @@ describe.skipIf(!existsSync(join(root, '.git')))(
       const entries = parseExportSchema(text);
 
       expect(Object.fromEntries(entries)).toEqual({
-        BUILD_RUN_LINT: 'true',
-        BUILD_RUN_TESTS: 'true',
         RECAPTCHA_PROJECT_ID: '',
         RECAPTCHA_SITE_KEY: '',
         RECAPTCHA_ALLOWED_HOSTNAMES: 'localhost',
@@ -87,8 +85,6 @@ describe.skipIf(!existsSync(join(root, '.git')))(
       expect(frontend.environment).toBeUndefined();
       expect(Object.keys(frontend.build.args).sort()).toEqual([
         'RECAPTCHA_SITE_KEY',
-        'RUN_LINT',
-        'RUN_TESTS',
       ]);
       expect(frontend.build.args).not.toHaveProperty('RECAPTCHA_API_KEY');
       expect(frontend.build.args).not.toHaveProperty('RECAPTCHA_SECRET_KEY');

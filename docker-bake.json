@@ -10,6 +10,16 @@
       "dockerfile": "ci/Dockerfile",
       "target": "runtime-static"
     },
+    "full": {
+      "context": ".",
+      "dockerfile": "ci/Dockerfile",
+      "target": "runtime-full"
+    },
+    "php": {
+      "context": ".",
+      "dockerfile": "ci/Dockerfile",
+      "target": "runtime-php"
+    },
     "ci": {
       "context": ".",
       "dockerfile": "ci/Dockerfile",

@@ -2,7 +2,7 @@ Run `bash setup.sh development` to provision Infra tools and install Git hooks, 
 
 Run native checks with Bun (`bun run lint:all`, `bun run test:all`, and `bun run build` followed by `bun run lint:html-validator` with Java 17 or newer), or run the complete containerized CI stage with `docker buildx bake --set '*.output=type=cacheonly' ci`.
 
-Start the local full stack with `docker compose --env-file .env -f ci/docker-compose.yaml up --build` (copy `.env.example` to `.env` for public config including Google Cloud reCAPTCHA Enterprise `RECAPTCHA_PROJECT_ID` and `RECAPTCHA_SITE_KEY`, and `.secret.example` to `.secret` with `chmod 600 .secret` for backend secrets including `RECAPTCHA_API_KEY` if missing; PHP also reads mounted Kubernetes/Docker secret files via `RECAPTCHA_API_KEY_FILE` and `SMTP_PASSWORD_FILE`).
+Start the local full stack with `docker compose --env-file .env -f ci/docker-compose.yaml up --build` (copy `.env.example` to `.env` for public config including Google Cloud reCAPTCHA Enterprise `RECAPTCHA_PROJECT_ID` and `RECAPTCHA_SITE_KEY`, and `.secret.example` to `.secret` with `chmod 600 .secret` for backend secrets including `RECAPTCHA_API_KEY` if missing; `runtime-full` serves the site key at `/contact-config.json` from `/etc/portfolio/runtime/contact.json`, and PHP also reads mounted Kubernetes/Docker secret files via `RECAPTCHA_API_KEY_FILE` and `SMTP_PASSWORD_FILE`).
 
 ## Repository map
 

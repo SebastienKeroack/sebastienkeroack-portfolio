@@ -38,7 +38,6 @@ const profilePages = new Map([
   ['static', new Bun.Glob('**/[^_]*.{html,shtml}')],
   ['full', new Bun.Glob('**/[^_]*.{html,shtml,php}')],
 ]);
-const placeholderRecaptchaSiteKey = 'placeholder-recaptcha-site-key';
 const publicFiles = new Bun.Glob(
   '**/{.htaccess,healthz,favicon*.{ico,jpeg,png,svg}}',
 );
@@ -88,11 +87,6 @@ async function renderPage(src, pathname, asset, options) {
     element(element) {
       if (options.profile === 'static') element.remove();
       else element.removeAttribute('data-contact-only');
-    },
-  });
-  rewriter.on('form[data-recaptcha-site-key]', {
-    element(form) {
-      form.setAttribute('data-recaptcha-site-key', options.recaptchaSiteKey);
     },
   });
   rewriter.on('[data-site-version]', {
@@ -383,8 +377,10 @@ async function publishSite(directories, stagedManifest, manifest) {
         installed: false,
       };
       moved.push(state);
-      await rename(staged, destination);
-      state.installed = true;
+      if (staged !== null) {
+        await rename(staged, destination);
+        state.installed = true;
+      }
     }
     await rename(stagedManifest, manifest);
   } catch (error) {
@@ -412,7 +408,7 @@ export async function bundle(
   out,
   {
     profile = 'full',
-    recaptchaSiteKey = placeholderRecaptchaSiteKey,
+    recaptchaSiteKey = '',
     versionPath = resolve(import.meta.dir, '../../../../version.txt'),
   } = {},
 ) {
@@ -421,7 +417,6 @@ export async function bundle(
   const version = await buildVersion(versionPath);
   const options = {
     profile,
-    recaptchaSiteKey,
     release: `v${version.split('+', 1)[0]}`,
     version,
     fragments: new Map(),
@@ -531,6 +526,15 @@ export async function bundle(
     const stagedCompressed = join(work, 'compressed');
     await emitPrecompressed(candidate, manifest, stagedCompressed);
 
+    let stagedRuntime = null;
+    if (profile === 'full') {
+      stagedRuntime = join(work, 'runtime');
+      await Bun.write(
+        join(stagedRuntime, 'contact.json'),
+        JSON.stringify({ recaptchaSiteKey }) + '\n',
+      );
+    }
+
     const metadata = join(out, 'bun', name + '.manifest.json');
     const stagedManifest = join(work, 'manifest.json');
     await mkdir(dirname(metadata), { recursive: true });
@@ -542,6 +546,11 @@ export async function bundle(
           name: 'compressed',
           staged: stagedCompressed,
           destination: join(out, 'compressed'),
+        },
+        {
+          name: 'runtime',
+          staged: stagedRuntime,
+          destination: join(out, 'runtime'),
         },
       ],
       stagedManifest,
