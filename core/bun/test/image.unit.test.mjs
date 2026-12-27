@@ -349,10 +349,19 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       'quality',
     ]);
     expect(text).not.toMatch(/secrets\./);
-    expect(text).not.toMatch(/github\.token/);
+    // The one job that may write releases new versions, and runs nothing of the repository.
+    const { permissions, steps } = workflow.jobs.quality;
+    expect(permissions).toEqual({ contents: 'write' });
+    expect(steps.filter(({ uses }) => uses !== undefined)).toEqual([]);
+    const [verdict, release] = steps;
+    expect(JSON.stringify(verdict)).not.toMatch(/github\.token/);
+    expect(release.if).toBe(
+      "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+    );
 
     const pin = infraPin();
     for (const name of ['checks-arc', 'checks-hosted']) {
+      expect(JSON.stringify(workflow.jobs[name])).not.toMatch(/github\.token/);
       const job = workflow.jobs[name];
       for (const { uses } of job.steps)
         if (uses !== undefined)
