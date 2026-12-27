@@ -35,8 +35,8 @@
           <p><strong>Spam protection.</strong> If you allow verification, the contact form loads Google reCAPTCHA. Google receives your IP address and browser information. It uses the <code>_GRECAPTCHA</code> cookie on <code>www.google.com</code> to detect automated activity. The cookie normally expires after 180 days. The site sends the verification token to Google when you submit. To contact me without Google verification, use my <a href="/en/contact/#social-links">social profiles</a>. <a href="https://developers.google.com/recaptcha/docs/faq#does-recaptcha-use-cookies">Google’s explanation of the cookie</a>.</p>
         </section>
         <section>
-          <h2>How the public preview uses Cloudflare</h2>
-          <p>Cloudflare delivers requests for <strong>dev.sebastienkeroack.com</strong> through a tunnel to this site. On that preview, you can also allow Cloudflare Web Analytics to measure page visits, referring sites and loading times. Its measurement script uses neither cookies nor browser storage. <a href="https://developers.cloudflare.com/web-analytics/get-started/rum-beacon/">How Cloudflare measures visits</a>.</p>
+          <h2>How this site uses Cloudflare</h2>
+          <p>Cloudflare delivers requests to this site. You can also allow Cloudflare Web Analytics to measure page visits, referring sites and loading times. Its measurement script uses neither cookies nor browser storage. <a href="https://developers.cloudflare.com/web-analytics/get-started/rum-beacon/">How Cloudflare measures visits</a>.</p>
         </section>
         <section>
           <h2>Change or remove a choice</h2>

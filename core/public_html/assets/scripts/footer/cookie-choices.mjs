@@ -5,13 +5,10 @@ import { clearDrafts, read, remove, write } from '../storage.mjs';
 const form = document.getElementById('cookie-choices');
 const status = document.getElementById('cookie-status');
 const settings = document.getElementById('cookie-settings');
-const analytics = location.hostname === 'dev.sebastienkeroack.com';
 const key = 'privacy-choices-v1';
 const lifetime = 180 * 24 * 60 * 60 * 1000;
 
-for (const element of form.querySelectorAll('[data-metrics]'))
-  element.hidden = !analytics;
-const options = [...form.querySelectorAll('label:not([hidden]) input')];
+const options = [...form.querySelectorAll('label input')];
 const details = form.querySelector('details');
 details.hidden = !settings && options.length < 2;
 if (settings) {
@@ -61,7 +58,6 @@ function apply() {
   }
   document.dispatchEvent(new Event('cookiechoices'));
   if (
-    analytics &&
     allowed.includes('metrics') &&
     !document.querySelector('script[data-service="metrics"]')
   ) {

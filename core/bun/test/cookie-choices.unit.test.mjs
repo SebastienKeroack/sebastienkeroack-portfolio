@@ -24,11 +24,10 @@ const now = Date.UTC(2026, 11, 10);
 function visit({
   data = new Map(),
   full = true,
-  preview = true,
+  hostname = 'sebastienkeroack.com',
   writable = true,
   onPolicy = true,
 } = {}) {
-  const metrics = [{ hidden: true }, { hidden: true }];
   const values = [...(full ? ['verification', 'drafts'] : []), 'metrics'].map(
     (value) => ({ value }),
   );
@@ -38,12 +37,7 @@ function visit({
     dataset: { saved: 'Saved', temporary: 'This page only' },
     append() {},
     querySelector: (selector) => ({ details, output })[selector],
-    querySelectorAll: (selector) =>
-      selector === '[data-metrics]' ? metrics : (
-        values.filter(
-          (input) => input.value !== 'metrics' || !metrics[0].hidden,
-        )
-      ),
+    querySelectorAll: () => values,
   });
   const settings = onPolicy ? { append() {} } : null;
   const nodes = [];
@@ -65,7 +59,7 @@ function visit({
     createElement: () => ({ dataset: {} }),
   });
   const location = {
-    hostname: preview ? 'dev.sebastienkeroack.com' : 'localhost',
+    hostname,
     reload: mock(),
   };
   const window = new EventTarget();
@@ -97,7 +91,6 @@ function visit({
   return {
     data,
     form,
-    metrics,
     values,
     output,
     details,
@@ -110,26 +103,28 @@ function visit({
 }
 
 test.each([
-  [true, true, ['verification', 'drafts', 'metrics']],
-  [true, false, ['verification', 'drafts']],
-  [false, true, ['metrics']],
-  [false, false, []],
+  [true, 'sebastienkeroack.com', ['verification', 'drafts', 'metrics']],
+  [true, 'dev.sebastienkeroack.com', ['verification', 'drafts', 'metrics']],
+  [true, 'localhost', ['verification', 'drafts', 'metrics']],
+  [false, 'sebastienkeroack.com', ['metrics']],
+  [false, 'dev.sebastienkeroack.com', ['metrics']],
+  [false, 'localhost', ['metrics']],
 ])(
-  'choices reflect the contact profile (%s) and preview hostname (%s)',
-  (full, preview, expected) => {
-    const site = visit({ full, preview });
-    expect(site.form.hidden).toBe(!expected.length);
+  'choices reflect the contact profile (%s) and enable metrics across all hosts (%s)',
+  (full, hostname, expected) => {
+    const site = visit({ full, hostname });
+    expect(site.form.hidden).toBe(false);
     expect(site.root.dataset.cookieChoices).toBe('');
     expect(site.nodes).toHaveLength(0);
     expect(site.data.size).toBe(0);
-    if (!expected.length) return;
     site.choose('allow');
     expect(JSON.parse(site.data.get(key))).toEqual({
       allowed: expected,
       until: now + 180 * 86400000,
     });
-    expect(site.nodes.map((node) => node.dataset.service)).toEqual(
-      preview ? ['metrics'] : [],
+    expect(site.nodes.map((node) => node.dataset.service)).toEqual(['metrics']);
+    expect(site.nodes[0].src).toBe(
+      'https://static.cloudflareinsights.com/beacon.min.js?token=ee291904195847cbb863fe92d6c2fbdb',
     );
   },
 );
@@ -191,15 +186,15 @@ test('a single optional service needs only the two first-visit actions', () => {
   const site = visit({ full: false, onPolicy: false });
   expect(site.form.hidden).toBe(false);
   expect(site.details.hidden).toBe(true);
-  expect(site.metrics.every((element) => !element.hidden)).toBe(true);
 });
 
-function extractNotice(html, { preview }) {
+function extractNotice(html) {
   let inForm = false;
   let inDisclosure = false;
   let inSummary = false;
   let inLink = false;
-  let hiddenDepth = 0;
+  let hasDataMetrics = false;
+  let hasHiddenChild = false;
   let disclosure = '';
   let summary = '';
   const links = [];
@@ -215,13 +210,13 @@ function extractNotice(html, { preview }) {
       },
     })
     .on('#cookie-choices [data-metrics]', {
-      element(element) {
-        if (!preview) {
-          hiddenDepth++;
-          element.onEndTag(() => {
-            hiddenDepth--;
-          });
-        }
+      element() {
+        hasDataMetrics = true;
+      },
+    })
+    .on('#cookie-choices [hidden]', {
+      element() {
+        hasHiddenChild = true;
       },
     })
     .on('#cookie-choices > p', {
@@ -232,12 +227,11 @@ function extractNotice(html, { preview }) {
         });
       },
       text(chunk) {
-        if (inDisclosure && hiddenDepth === 0) disclosure += chunk.text;
+        if (inDisclosure) disclosure += chunk.text;
       },
     })
     .on('#cookie-choices > p a', {
       element(element) {
-        if (hiddenDepth > 0) return;
         const link = { href: element.getAttribute('href'), text: '' };
         links.push(link);
         inLink = true;
@@ -246,7 +240,7 @@ function extractNotice(html, { preview }) {
         });
       },
       text(chunk) {
-        if (inLink && hiddenDepth === 0) links.at(-1).text += chunk.text;
+        if (inLink) links.at(-1).text += chunk.text;
       },
     })
     .on('#cookie-choices summary', {
@@ -257,19 +251,20 @@ function extractNotice(html, { preview }) {
         });
       },
       text(chunk) {
-        if (inSummary && hiddenDepth === 0) summary += chunk.text;
+        if (inSummary) summary += chunk.text;
       },
     })
     .on('#cookie-choices input[type="checkbox"]', {
       element(element) {
-        if (inForm && hiddenDepth === 0)
-          options.push(element.getAttribute('value'));
+        if (inForm) options.push(element.getAttribute('value'));
       },
     })
     .transform(html);
 
   return {
     disclosure: disclosure.trim(),
+    hasDataMetrics,
+    hasHiddenChild,
     links: links.map(({ href, text }) => ({ href, text: text.trim() })),
     summary: summary.trim(),
     options,
@@ -291,17 +286,6 @@ test('built EN and FR banners disclose active optional services cleanly across f
       {
         dir: fullDir,
         lang: 'en',
-        preview: false,
-        expectedDisclosure:
-          'Choose whether to allow optional cookies and browser storage for contact spam checks and local drafts. Cookie choices',
-        expectedLink: { href: '/en/cookies/', text: 'Cookie choices' },
-        expectedSummary: 'Customize',
-        expectedOptions: ['verification', 'drafts'],
-      },
-      {
-        dir: fullDir,
-        lang: 'en',
-        preview: true,
         expectedDisclosure:
           'Choose whether to allow optional cookies and browser storage for contact spam checks and local drafts, plus Cloudflare analytics. Cookie choices',
         expectedLink: { href: '/en/cookies/', text: 'Cookie choices' },
@@ -311,7 +295,6 @@ test('built EN and FR banners disclose active optional services cleanly across f
       {
         dir: staticDir,
         lang: 'en',
-        preview: true,
         expectedDisclosure:
           'Choose whether to allow optional Cloudflare analytics. Cookie choices',
         expectedLink: { href: '/en/cookies/', text: 'Cookie choices' },
@@ -321,17 +304,6 @@ test('built EN and FR banners disclose active optional services cleanly across f
       {
         dir: fullDir,
         lang: 'fr',
-        preview: false,
-        expectedDisclosure:
-          'Choisissez d’autoriser ou non les témoins et le stockage local pour l’antipourriel et les brouillons du formulaire. Choix des témoins',
-        expectedLink: { href: '/fr/cookies/', text: 'Choix des témoins' },
-        expectedSummary: 'Personnaliser',
-        expectedOptions: ['verification', 'drafts'],
-      },
-      {
-        dir: fullDir,
-        lang: 'fr',
-        preview: true,
         expectedDisclosure:
           'Choisissez d’autoriser ou non les témoins et le stockage local pour l’antipourriel et les brouillons du formulaire, ainsi que la mesure d’audience Cloudflare. Choix des témoins',
         expectedLink: { href: '/fr/cookies/', text: 'Choix des témoins' },
@@ -341,7 +313,6 @@ test('built EN and FR banners disclose active optional services cleanly across f
       {
         dir: staticDir,
         lang: 'fr',
-        preview: true,
         expectedDisclosure:
           'Choisissez d’autoriser ou non la mesure d’audience Cloudflare. Choix des témoins',
         expectedLink: { href: '/fr/cookies/', text: 'Choix des témoins' },
@@ -354,8 +325,10 @@ test('built EN and FR banners disclose active optional services cleanly across f
       const html = await Bun.file(
         join(item.dir, 'public_html', item.lang, 'about.html'),
       ).text();
-      const notice = extractNotice(html, { preview: item.preview });
+      const notice = extractNotice(html);
       expect(notice.disclosure).toBe(item.expectedDisclosure);
+      expect(notice.hasDataMetrics).toBe(false);
+      expect(notice.hasHiddenChild).toBe(false);
       expect(notice.links).toEqual([item.expectedLink]);
       expect(notice.summary).toBe(item.expectedSummary);
       expect(notice.options).toEqual(item.expectedOptions);
@@ -451,6 +424,10 @@ test('cookies policy pages match sibling titled layout and strip contact-only se
         expect(hasNoscript, `${profile} ${lang}`).toBe(true);
         expect(hasPolicyCard, `${profile} ${lang}`).toBe(true);
         expect(sectionCount, `${profile} ${lang}`).toBe(expectedSections);
+        expect(html, `${profile} ${lang}`).not.toContain('data-metrics');
+        expect(html, `${profile} ${lang}`).not.toContain(
+          'dev.sebastienkeroack.com',
+        );
       }
     }
   } finally {

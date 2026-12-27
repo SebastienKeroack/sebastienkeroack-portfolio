@@ -371,6 +371,8 @@ describe('built static site output', () => {
           expect(page.navToggleLabel?.trim(), name).toBeTruthy();
           expect(html, name).toContain(`href="/${lang}/cookies/"`);
           expect(html, name).toContain('id="cookie-choices"');
+          expect(html, name).toContain('value="metrics"');
+          expect(html, name).not.toContain('data-metrics');
           expect(html, name).not.toContain('value="verification"');
           expect(html, name).not.toMatch(
             /<(?:script|iframe|img)[^>]+src=["']https?:/i,

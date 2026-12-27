@@ -35,8 +35,8 @@
           <p><strong>Protection contre le pourriel.</strong> Si vous autorisez la vérification, le formulaire charge Google reCAPTCHA. Google reçoit votre adresse IP et des renseignements sur votre navigateur. Le témoin <code>_GRECAPTCHA</code> de <code>www.google.com</code> lui permet de détecter les activités automatisées. Il expire normalement après 180 jours. À l’envoi, le site transmet le jeton de vérification à Google. Pour me joindre sans cette vérification, utilisez mes <a href="/fr/contact/#social-links">profils sociaux</a>. <a href="https://developers.google.com/recaptcha/docs/faq?hl=fr#does-recaptcha-use-cookies">Explications de Google sur le témoin</a>.</p>
         </section>
         <section>
-          <h2>Cloudflare sur le site de prévisualisation</h2>
-          <p>Cloudflare achemine les requêtes pour <strong>dev.sebastienkeroack.com</strong> jusqu’au site par un tunnel. Sur ce site de prévisualisation, vous pouvez aussi autoriser Cloudflare Web Analytics à mesurer les visites, les sites de provenance et les temps de chargement. Cet outil de mesure n’utilise ni témoins ni stockage dans le navigateur. <a href="https://developers.cloudflare.com/web-analytics/get-started/rum-beacon/">Fonctionnement de la mesure d’audience de Cloudflare</a>.</p>
+          <h2>Utilisation de Cloudflare sur ce site</h2>
+          <p>Cloudflare achemine les requêtes vers ce site. Vous pouvez aussi autoriser Cloudflare Web Analytics à mesurer les visites, les sites de provenance et les temps de chargement. Cet outil de mesure n’utilise ni témoins ni stockage dans le navigateur. <a href="https://developers.cloudflare.com/web-analytics/get-started/rum-beacon/">Fonctionnement de la mesure d’audience de Cloudflare</a>.</p>
         </section>
         <section>
           <h2>Modifier ou effacer vos choix</h2>
