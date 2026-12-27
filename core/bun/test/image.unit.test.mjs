@@ -208,7 +208,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       .find((stage) => /^\S+ AS ci$/m.test(stage));
     expect(ci).not.toMatch(/^build AS ci/);
     expect(ci).toMatch(
-      /openjdk21-jre-headless\nRUN --mount=from=build,source=\/workspace,target=\/workspace,rw /,
+      /openjdk21-jre-headless\nRUN --network=none --mount=from=build,source=\/workspace,target=\/workspace,rw /,
     );
     expect(ci).toContain(
       'bun --no-install core/bun/src/build.mjs static build/static',
