@@ -2,8 +2,6 @@
 ============================================================================= */
 
 header {
-  background-color: var(--bg-color-03);
-  box-shadow: 0 0 15px 5px rgb(0 0 0 / 25%);
   display: flex;
   flex-direction: row;
   height: var(--header-topbar-height);
@@ -12,23 +10,62 @@ header {
   width: 100%;
   z-index: 2;
 
+  /* Frosted surface on ::before avoids creating a backdrop-filter containing
+     block or backdrop root on <header>, keeping fixed mobile <nav> frosted. */
+  &::before {
+    backdrop-filter: var(--glass-filter);
+    background-color: var(--glass-bg);
+    border-bottom: 1px solid var(--glass-border);
+    box-shadow: var(--glass-highlight), var(--glass-shadow);
+    content: '';
+    inset: 0;
+    pointer-events: none;
+    position: absolute;
+    z-index: -1;
+  }
+
+  /* Avoid casting a drop shadow over the docked cookie banner. */
+  &:has(~ #cookie-choices:not([hidden]))::before,
+  &:has(~ #cookie-choices[hidden] + #cookie-status:not(:empty))::before {
+    box-shadow: none;
+  }
+
+  a {
+    &:hover,
+    &.hyperlink-selected {
+      color: var(--accent-color);
+    }
+
+    &:focus-visible {
+      border-radius: 2px;
+      outline: 2px solid var(--accent-color);
+      outline-offset: 2px;
+    }
+  }
+
   /* Title (Favicon | Sébastien Kéroack) */
   > a {
     align-items: center;
     display: flex;
     flex-direction: row;
 
+    &:focus-visible {
+      outline-offset: -3px;
+    }
+
     /* Favicon */
     > .favicon {
       margin-left: 20px;
-      transition: all 0.2s ease-in-out;
+      transition:
+        margin-left 0.2s ease-in-out,
+        width 0.2s ease-in-out;
     }
 
     /* Sébastien Kéroack */
     > span {
-      margin: auto 0 auto 8px;
       font-size: 1.8em;
       font-weight: bold;
+      margin: auto 0 auto 8px;
       text-wrap: nowrap;
     }
   }
@@ -40,8 +77,7 @@ header {
   /* Navigation mask */
   > label:nth-of-type(1) {
     background-color: #000;
-    box-shadow: -5px 5px 10px 0 var(--bg-color-03) inset;
-    height: calc(100vh - var(--header-topbar-height));
+    height: calc(100dvh - var(--header-topbar-height));
     position: absolute;
     top: var(--header-topbar-height);
     visibility: hidden;
@@ -79,6 +115,10 @@ header {
   }
 
   header {
+    &:has(> #header-nav-state:checked)::before {
+      box-shadow: none;
+    }
+
     > #header-nav-state {
       clip-path: inset(50%);
       display: block;
@@ -94,8 +134,12 @@ header {
     > label:nth-of-type(1) {
       opacity: 0;
       right: 0;
-      transition: all 0.2s ease-in-out;
-      width: 100vw;
+      transition:
+        opacity 0.2s ease-in-out,
+        right 0.2s ease-in-out,
+        visibility 0.2s ease-in-out,
+        width 0.2s ease-in-out;
+      width: 100%;
     }
 
     /* Navigation toggle */
@@ -114,10 +158,12 @@ header {
         width: 26px;
 
         > span {
-          background-color: var(--primary-color);
+          background-color: var(--accent-color);
           border-radius: 1.5px;
           height: 3px;
-          transition: all 0.2s ease-in-out;
+          transition:
+            background-color 0.2s ease-in-out,
+            transform 0.2s ease-in-out;
         }
 
         > :nth-child(1) {
@@ -138,50 +184,80 @@ header {
 
     /* Navigation menu */
     > nav {
-      background-color: var(--bg-color-03);
+      backdrop-filter: var(--glass-filter);
+      background-color: var(--glass-bg);
+      border-inline-start: 1px solid var(--glass-border);
       flex-direction: column;
-      height: calc(100vh - var(--header-topbar-height));
+      height: calc(100dvh - var(--header-topbar-height));
       justify-content: flex-start;
+      margin-bottom: 0;
+      overflow-y: auto;
       position: fixed;
       right: calc(0px - var(--header-sidebar-width));
       top: var(--header-topbar-height);
       transform: translateX(0);
-      transition: all 0.2s ease-in-out;
+      transition:
+        box-shadow 0.2s ease-in-out,
+        transform 0.2s ease-in-out;
       width: var(--header-sidebar-width);
 
       /* Navigation hyperlinks */
       > a {
         align-content: center;
         font-weight: 400;
-        height: 40px;
-        padding-left: 20px;
+        min-height: 44px;
+        padding-inline: 20px;
+        transition:
+          background-color 0.2s ease-in-out,
+          color 0.2s ease-in-out;
         width: 100%;
       }
 
+      > a.hyperlink-selected {
+        background-color: color-mix(
+          in srgb,
+          var(--accent-color) 8%,
+          transparent
+        );
+        border-inline-start: 3px solid var(--accent-color);
+        font-weight: 600;
+        padding-inline-start: 17px;
+      }
+
       > a:hover {
-        background-color: var(--bg-color-02);
-        box-shadow: 0 0 10px 0 var(--bg-color-02);
-        width: calc(40px + var(--header-sidebar-width));
+        background-color: color-mix(
+          in srgb,
+          var(--font-color-01) 8%,
+          transparent
+        );
       }
 
       > a:active {
-        background-color: var(--bg-color-01);
-        width: calc(40px + var(--header-sidebar-width));
+        background-color: color-mix(
+          in srgb,
+          var(--font-color-01) 14%,
+          transparent
+        );
+        transform: none;
       }
 
       /* Navigation separators */
       > div {
         align-self: center;
-        background-color: var(--bg-color-05);
+        background-color: var(--glass-border);
         height: 1px;
         margin: 2px;
         width: 80%;
+
+        &:first-child {
+          display: none;
+        }
       }
     }
   }
 
   #header-nav-state:focus-visible ~ label:nth-of-type(2) > span {
-    outline: 2px solid var(--primary-color);
+    outline: 2px solid var(--accent-color);
     outline-offset: 4px;
   }
 
@@ -191,7 +267,7 @@ header {
       opacity: 0.5;
       right: var(--header-sidebar-width);
       visibility: visible;
-      width: calc(100vw - var(--header-sidebar-width));
+      width: calc(100% - var(--header-sidebar-width));
     }
 
     /* Navigation toggle (shape) */
@@ -201,6 +277,10 @@ header {
 
       > span {
         background-color: #f00;
+
+        html[data-theme='dark'] & {
+          background-color: #ff5a5a;
+        }
       }
 
       > :is(:nth-child(1), :nth-child(3)) {
@@ -214,6 +294,7 @@ header {
 
     /* Navigation menu */
     ~ nav {
+      box-shadow: var(--glass-drawer-shadow);
       transform: translateX(calc(0px - var(--header-sidebar-width)));
     }
   }
@@ -222,14 +303,59 @@ header {
 /* Desktop/Laptop */
 @media only screen and (width >= 1023.99px) {
   /* Navigation hyperlinks */
-  header > nav > a {
-    padding-right: 10px;
+  header > nav {
+    gap: 10px;
+    padding-inline-end: 10px;
+
+    > div {
+      display: none;
+    }
+
+    > a.hyperlink-selected {
+      text-decoration: underline;
+      text-decoration-thickness: 2px;
+      text-underline-offset: 0.3em;
+    }
   }
 
   /* Enlarge the favicon on hover */
   header:hover > a > .favicon {
     margin-left: 0;
     width: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  header {
+    > a > .favicon,
+    > label:nth-of-type(1),
+    > label:nth-of-type(2) > span > span,
+    > nav,
+    > nav > a {
+      transition: none;
+    }
+  }
+
+  #header-nav-state:checked ~ label:nth-of-type(2) > span {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  header {
+    > label:nth-of-type(2) > span > span {
+      background-color: transparent;
+      border-top: 3px solid ButtonText;
+    }
+
+    > nav > div {
+      background-color: transparent;
+      border-top: 1px solid CanvasText;
+    }
+  }
+
+  #header-nav-state:checked ~ label:nth-of-type(2) > span > span {
+    border-top-color: Highlight;
   }
 }
 

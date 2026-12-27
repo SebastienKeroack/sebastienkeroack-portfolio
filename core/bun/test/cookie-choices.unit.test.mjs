@@ -339,12 +339,20 @@ test('built EN and FR banners disclose active optional services cleanly across f
 });
 
 test('cookie banner styles keep disclosure visible when collapsed and hide it on the policy page', async () => {
-  const css = await Bun.file(
-    resolve(
-      import.meta.dir,
-      '../../public_html/assets/styles/components/cookie-choices.css',
-    ),
-  ).text();
+  const [css, globalCss] = await Promise.all([
+    Bun.file(
+      resolve(
+        import.meta.dir,
+        '../../public_html/assets/styles/components/cookie-choices.css',
+      ),
+    ).text(),
+    Bun.file(
+      resolve(
+        import.meta.dir,
+        '../../public_html/assets/styles/settings/global.css',
+      ),
+    ).text(),
+  ]);
   expect(css).not.toMatch(/details:not\(\[hidden\],\s*\[open\]\)/);
   expect(css).not.toContain('.cookie-purposes');
   expect(css).toMatch(
@@ -352,7 +360,9 @@ test('cookie banner styles keep disclosure visible when collapsed and hide it on
   );
   expect(css).toContain('min-height: 44px;');
   expect(css).toContain('prefers-reduced-motion: no-preference');
-  expect(css).toContain('prefers-reduced-transparency: reduce');
+  expect(css).toContain('background: var(--glass-bg);');
+  expect(css).toContain('backdrop-filter: var(--glass-filter);');
+  expect(globalCss).toContain('prefers-reduced-transparency: reduce');
   expect(css).toContain('#header-nav-state:checked');
   expect(css).toMatch(
     /@media print\s*\{[\s\S]*?#cookie-choices[\s\S]*?display:\s*none;/,
