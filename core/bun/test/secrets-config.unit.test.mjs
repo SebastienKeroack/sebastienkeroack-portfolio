@@ -31,26 +31,30 @@ describe.skipIf(!existsSync(join(root, '.git')))(
       expect(Object.fromEntries(entries)).toEqual({
         BUILD_RUN_LINT: 'true',
         BUILD_RUN_TESTS: 'true',
-        RECAPTCHA_SITE_KEY: '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI',
-        RECAPTCHA_ALLOWED_HOSTNAMES: 'testkey.google.com',
+        RECAPTCHA_PROJECT_ID: '',
+        RECAPTCHA_SITE_KEY: '',
+        RECAPTCHA_ALLOWED_HOSTNAMES: 'localhost',
         SMTP_HOST: 'smtp.forwardemail.net',
         SMTP_NAME: 'Sébastien Kéroack',
         SMTP_USERNAME: 'donotreply@sebastienkeroack.com',
         SMTP_CONTACT_RECIPIENT: 'contact@sebastienkeroack.com',
       });
       expect(text).not.toContain('RECAPTCHA_SECRET_KEY');
+      expect(text).not.toContain('RECAPTCHA_API_KEY');
       expect(text).not.toContain('SMTP_PASSWORD');
     });
 
     test('.secret.example declares empty secret placeholders matching estate conventions', () => {
       expect(existsSync(join(root, '.secret.example'))).toBe(true);
       const envKeys = new Set(parseExportSchema(read('.env.example')).keys());
-      const secrets = parseExportSchema(read('.secret.example'));
+      const secretText = read('.secret.example');
+      const secrets = parseExportSchema(secretText);
 
       expect(Object.fromEntries(secrets)).toEqual({
-        RECAPTCHA_SECRET_KEY: '',
+        RECAPTCHA_API_KEY: '',
         SMTP_PASSWORD: '',
       });
+      expect(secretText).not.toContain('RECAPTCHA_SECRET_KEY');
       for (const key of secrets.keys()) expect(envKeys.has(key)).toBe(false);
     });
 
@@ -63,14 +67,20 @@ describe.skipIf(!existsSync(join(root, '.git')))(
       ]);
       expect(Object.keys(backend.environment).sort()).toEqual([
         'RECAPTCHA_ALLOWED_HOSTNAMES',
-        'RECAPTCHA_SECRET_KEY_FILE',
+        'RECAPTCHA_API_KEY_FILE',
+        'RECAPTCHA_PROJECT_ID',
+        'RECAPTCHA_SITE_KEY',
         'SMTP_CONTACT_RECIPIENT',
         'SMTP_HOST',
         'SMTP_NAME',
         'SMTP_PASSWORD_FILE',
         'SMTP_USERNAME',
       ]);
+      expect(backend.environment).not.toHaveProperty('RECAPTCHA_API_KEY');
       expect(backend.environment).not.toHaveProperty('RECAPTCHA_SECRET_KEY');
+      expect(backend.environment).not.toHaveProperty(
+        'RECAPTCHA_SECRET_KEY_FILE',
+      );
       expect(backend.environment).not.toHaveProperty('SMTP_PASSWORD');
 
       expect(frontend.env_file).toBeUndefined();
@@ -80,6 +90,7 @@ describe.skipIf(!existsSync(join(root, '.git')))(
         'RUN_LINT',
         'RUN_TESTS',
       ]);
+      expect(frontend.build.args).not.toHaveProperty('RECAPTCHA_API_KEY');
       expect(frontend.build.args).not.toHaveProperty('RECAPTCHA_SECRET_KEY');
       expect(frontend.build.args).not.toHaveProperty('SMTP_PASSWORD');
     });

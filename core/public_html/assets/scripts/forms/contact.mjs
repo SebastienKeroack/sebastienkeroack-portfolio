@@ -82,16 +82,23 @@ result.addEventListener('load', () => {
     updateButton();
   } else {
     verify(false);
-    if (allowVerification) globalThis.grecaptcha.reset(widget);
+    if (allowVerification && widget !== undefined)
+      globalThis.grecaptcha.enterprise.reset(widget);
   }
 });
 
 function loadVerification() {
+  const siteKey = form.dataset.recaptchaSiteKey?.trim();
+  if (!siteKey) {
+    status.hidden = false;
+    return;
+  }
+
   globalThis.recaptchaOnLoad = () => {
     delete globalThis.recaptchaOnLoad;
     if (!allowVerification) return;
-    widget = globalThis.grecaptcha.render(captcha, {
-      sitekey: form.dataset.recaptchaSiteKey,
+    widget = globalThis.grecaptcha.enterprise.render(captcha, {
+      sitekey: siteKey,
       theme: page.dataset.theme,
       callback: () => verify(true),
       'expired-callback': () => verify(false),
@@ -109,7 +116,7 @@ function loadVerification() {
     onload: 'recaptchaOnLoad',
     render: 'explicit',
   });
-  script.src = `https://www.google.com/recaptcha/api.js?${query}`;
+  script.src = `https://www.google.com/recaptcha/enterprise.js?${query}`;
   script.addEventListener('error', () => {
     delete globalThis.recaptchaOnLoad;
     status.hidden = false;

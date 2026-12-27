@@ -4,7 +4,7 @@ This repository builds the multilingual portfolio served by the Sites platform o
 
 The website features dynamic content localization, enabling seamless transitions between multiple languages, such as English and French. Its modular and scalable architecture ensures easy maintenance and extensibility. The development stack includes HTML and CSS for visual rendering, JavaScript for client-side interactions, and PHP for server-side logic.
 
-Key features include dynamic language loading, adaptive theme integration (light/dark mode), social media meta tag optimization, secure forms with reCAPTCHA v2, and a structured architecture for efficiently managing both static and dynamic content.
+Key features include dynamic language loading, adaptive theme integration (light/dark mode), social media meta tag optimization, secure forms with Google Cloud reCAPTCHA Enterprise, and a structured architecture for efficiently managing both static and dynamic content.
 
 It is accessible at [sebastienkeroack.com](https://sebastienkeroack.com).
 
@@ -23,7 +23,7 @@ It is accessible at [sebastienkeroack.com](https://sebastienkeroack.com).
 - Social media meta tag support for enhanced sharing
 - Modular and scalable architecture
 - Backend: PHP; Frontend: CSS, HTML/SHTML and JavaScript
-- reCAPTCHA v2 integration for the contact form to enhance security
+- Google Cloud reCAPTCHA Enterprise integration for the contact form to enhance security
 
 ## Run locally
 
@@ -37,7 +37,7 @@ docker compose --env-file .env -f ci/docker-compose.yaml up --build
 
 With [direnv](https://direnv.net/) allowed on `.envrc`, Infra's `use keroack` exports `PROJECT_VERSION` from `version.txt`. Without direnv, pass `PROJECT_VERSION="$(cat version.txt)"` or let Compose fall back to `local`.
 
-Compose starts Lighttpd and a shell-free PHP-FPM image for the full contact form, loading `.secret` only into the `backend` service so the `frontend` container never sees backend credentials. Run PHP CLI tools in the Dockerfile’s `build` stage. Public settings (`.env`) default to Google's public reCAPTCHA test site key and `donotreply@sebastienkeroack.com` via Forward Email SMTPS; populate `RECAPTCHA_SECRET_KEY` and `SMTP_PASSWORD` in `.secret` (or set `RECAPTCHA_SECRET_KEY_FILE` and `SMTP_PASSWORD_FILE` to mounted secret files in Kubernetes pods, which take precedence and fail closed when unreadable or empty) and rebuild with Compose when changing `RECAPTCHA_SITE_KEY`.
+Compose starts Lighttpd and a shell-free PHP-FPM image for the full contact form, loading `.secret` only into the `backend` service so the `frontend` container never sees backend credentials. Run PHP CLI tools in the Dockerfile’s `build` stage. Public settings (`.env`) configure Google Cloud reCAPTCHA Enterprise (`RECAPTCHA_PROJECT_ID`, `RECAPTCHA_SITE_KEY`, `RECAPTCHA_ALLOWED_HOSTNAMES`) and `donotreply@sebastienkeroack.com` via Forward Email SMTPS; populate `RECAPTCHA_API_KEY` and `SMTP_PASSWORD` in `.secret` (or set `RECAPTCHA_API_KEY_FILE` and `SMTP_PASSWORD_FILE` to mounted secret files in Kubernetes pods, which take precedence and fail closed when unreadable or empty) and rebuild with Compose when changing `RECAPTCHA_SITE_KEY`.
 
 Sites platform deploys the dual-architecture `runtime-static` image as one non-root Lighttpd container on port 8080. The image ships the server and its shared libraries from the pinned Debian snapshot. Its Contact page links to the social profiles in the footer. Both profiles serve `/healthz` for HTTP probes and serve build-time pre-compressed Brotli and gzip versions of static text assets. HTML uses `Cache-Control: no-transform` to prevent Cloudflare from injecting Web Analytics before a visitor opts in. The portfolio loads the preview’s analytics tag on `dev.sebastienkeroack.com` after consent.
 

@@ -17,7 +17,7 @@ final class Contact {
 
   /** @param Closure(string): bool $verifyCaptcha */
   public function __construct(
-    private readonly Closure $verifyCaptcha = ReCAPTCHAV2::verify(...),
+    private readonly Closure $verifyCaptcha = ReCAPTCHAEnterprise::verify(...),
     private readonly ?PHPMailer $mailer = null,
   ) {
     $this->add(

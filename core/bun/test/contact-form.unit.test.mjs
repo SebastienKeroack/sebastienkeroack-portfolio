@@ -60,7 +60,9 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
       createElement: (tag) => (tag === 'p' ? status : script),
       head: { append: mock() },
     };
-    const grecaptcha = { render: mock(() => 42), reset: mock() };
+    const grecaptcha = {
+      enterprise: { render: mock(() => 0), reset: mock() },
+    };
     let repaint;
     const observe = mock();
     function storageMethod(method, action) {
@@ -111,7 +113,7 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
     });
     browser.recaptchaOnLoad();
 
-    const [, challenge] = grecaptcha.render.mock.calls[0];
+    const [, challenge] = grecaptcha.enterprise.render.mock.calls[0];
     const submit = () =>
       form.dispatchEvent(new Event('submit', { cancelable: true }));
     const loadResult = (value) => {
@@ -130,11 +132,18 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
       return root;
     };
 
-    expect(new URL(script.src).searchParams.get('hl')).toBe('fr');
+    const scriptUrl = new URL(script.src);
+    expect(scriptUrl.origin + scriptUrl.pathname).toBe(
+      'https://www.google.com/recaptcha/enterprise.js',
+    );
+    expect(scriptUrl.searchParams.get('hl')).toBe('fr');
+    expect(scriptUrl.searchParams.get('onload')).toBe('recaptchaOnLoad');
+    expect(scriptUrl.searchParams.get('render')).toBe('explicit');
     expect(challenge).toMatchObject({
       sitekey: 'fake-public-key',
       theme: 'light',
     });
+    expect(challenge).not.toHaveProperty('action');
     const readable = !['access', 'getItem'].includes(fault);
     expect(fields.get('subject').value).toBe(readable ? 'Saved subject' : '');
     expect(fields.get('message').value).toBe(readable ? 'Saved message' : '');
@@ -147,12 +156,16 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
     challenge['expired-callback']();
     expect(submit()).toBe(false);
     challenge.callback();
+    challenge['error-callback']();
+    expect(status.hidden).toBe(false);
+    expect(submit()).toBe(false);
+    challenge.callback();
     expect(submit()).toBe(true);
     expect(submit()).toBe(false);
 
     const failed = loadResult('false');
     expect(frame.hidden).toBe(false);
-    expect(grecaptcha.reset).toHaveBeenCalledWith(42);
+    expect(grecaptcha.enterprise.reset).toHaveBeenCalledWith(0);
     expect(submit()).toBe(false);
     expect(drafts.get('undefined-store-subject')).toBe(
       ['access', 'setItem'].includes(fault) ? 'Saved subject' : 'Draft edit',
@@ -170,7 +183,7 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
     expect(frame.hidden).toBe(true);
     expect(status.hidden).toBe(false);
     expect(status.textContent).toBe('Réessayez.');
-    expect(grecaptcha.reset).toHaveBeenCalledTimes(2);
+    expect(grecaptcha.enterprise.reset).toHaveBeenCalledTimes(2);
     page.dataset.theme = 'light';
     repaint();
     expect(timeout.dataset.theme).toBe('light');
@@ -186,3 +199,136 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
     expect(submit()).toBe(false);
   },
 );
+
+test.each([
+  ['missing', undefined],
+  ['empty', ''],
+  ['blank', '   '],
+])(
+  'surfaces the form error without loading reCAPTCHA when the site key is %s',
+  async (_, siteKey) => {
+    const page = { dataset: { theme: 'light' }, lang: 'en', dir: 'ltr' };
+    const fields = new Map([
+      ['subject', { ...eventTarget(), value: '' }],
+      ['message', { ...eventTarget(), value: '' }],
+    ]);
+    const button = { disabled: true, style: {}, textContent: 'Submit' };
+    const status = { setAttribute: mock() };
+    const script = Object.assign(new EventTarget(), { dataset: {} });
+    const frame = Object.assign(eventTarget(), {
+      hidden: true,
+      before: mock(),
+    });
+    const elements = new Map([
+      ['iframe', frame],
+      ['.verification-choice', {}],
+      ['button[type="submit"]', button],
+      ['.g-recaptcha', {}],
+    ]);
+    const dataset = {
+      submittedLabel: 'Submitted!',
+      errorLabel: 'Try again.',
+    };
+    if (siteKey !== undefined) dataset.recaptchaSiteKey = siteKey;
+    const form = Object.assign(new EventTarget(), {
+      dataset,
+      elements: { namedItem: (name) => fields.get(name) },
+      querySelector: (selector) => elements.get(selector),
+    });
+    const document = {
+      ...eventTarget(),
+      documentElement: page,
+      getElementById: () => form,
+      createElement: (tag) => (tag === 'p' ? status : script),
+      head: { append: mock() },
+    };
+    const grecaptcha = {
+      enterprise: { render: mock(() => 0), reset: mock() },
+    };
+    const browser = {
+      document,
+      getComputedStyle: () => ({ width: '80px' }),
+      grecaptcha,
+      MutationObserver: class {
+        observe = mock();
+      },
+      URLSearchParams,
+    };
+
+    const source = await bundle.text();
+    expect(() => runInNewContext(source, browser)).not.toThrow();
+    expect(status.hidden).toBe(true);
+
+    page.dataset.cookieChoices = 'verification';
+    document.dispatchEvent(new Event('cookiechoices'));
+
+    expect(status.hidden).toBe(false);
+    expect(document.head.append).not.toHaveBeenCalled();
+    expect(browser.recaptchaOnLoad).toBeUndefined();
+    expect(grecaptcha.enterprise.render).not.toHaveBeenCalled();
+  },
+);
+
+test('does not call grecaptcha.enterprise.reset when no widget was rendered', async () => {
+  const page = { dataset: { theme: 'light' }, lang: 'en', dir: 'ltr' };
+  const fields = new Map([
+    ['subject', { ...eventTarget(), value: '' }],
+    ['message', { ...eventTarget(), value: '' }],
+  ]);
+  const button = { disabled: true, style: {}, textContent: 'Submit' };
+  const status = { setAttribute: mock() };
+  const script = Object.assign(new EventTarget(), { dataset: {} });
+  const frame = Object.assign(eventTarget(), {
+    hidden: true,
+    before: mock(),
+  });
+  const elements = new Map([
+    ['iframe', frame],
+    ['.verification-choice', {}],
+    ['button[type="submit"]', button],
+    ['.g-recaptcha', {}],
+  ]);
+  const form = Object.assign(new EventTarget(), {
+    dataset: {
+      recaptchaSiteKey: 'fake-public-key',
+      submittedLabel: 'Submitted!',
+      errorLabel: 'Try again.',
+    },
+    elements: { namedItem: (name) => fields.get(name) },
+    querySelector: (selector) => elements.get(selector),
+  });
+  const document = {
+    ...eventTarget(),
+    documentElement: page,
+    getElementById: () => form,
+    createElement: (tag) => (tag === 'p' ? status : script),
+    head: { append: mock() },
+  };
+  const grecaptcha = {
+    enterprise: { render: mock(() => undefined), reset: mock() },
+  };
+  const browser = {
+    document,
+    getComputedStyle: () => ({ width: '80px' }),
+    grecaptcha,
+    MutationObserver: class {
+      observe = mock();
+    },
+    URLSearchParams,
+  };
+
+  const source = await bundle.text();
+  runInNewContext(source, browser);
+  page.dataset.cookieChoices = 'verification';
+  document.dispatchEvent(new Event('cookiechoices'));
+  browser.recaptchaOnLoad();
+
+  const [, challenge] = grecaptcha.enterprise.render.mock.calls[0];
+  challenge.callback();
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  frame.contentDocument = null;
+  frame.dispatchEvent(new Event('load'));
+
+  expect(status.hidden).toBe(false);
+  expect(grecaptcha.enterprise.reset).not.toHaveBeenCalled();
+});

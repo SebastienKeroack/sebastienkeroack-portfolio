@@ -38,7 +38,7 @@ const profilePages = new Map([
   ['static', new Bun.Glob('**/[^_]*.{html,shtml}')],
   ['full', new Bun.Glob('**/[^_]*.{html,shtml,php}')],
 ]);
-const testRecaptchaSiteKey = '6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI';
+const placeholderRecaptchaSiteKey = 'placeholder-recaptcha-site-key';
 const publicFiles = new Bun.Glob(
   '**/{.htaccess,healthz,favicon*.{ico,jpeg,png,svg}}',
 );
@@ -412,7 +412,7 @@ export async function bundle(
   out,
   {
     profile = 'full',
-    recaptchaSiteKey = testRecaptchaSiteKey,
+    recaptchaSiteKey = placeholderRecaptchaSiteKey,
     versionPath = resolve(import.meta.dir, '../../../../version.txt'),
   } = {},
 ) {
