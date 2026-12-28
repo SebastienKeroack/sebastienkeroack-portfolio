@@ -316,9 +316,22 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
 
     expect(dockerfile).not.toContain('lighttpd-mod-deflate');
     expect(dockerfile).not.toContain('mod_deflate.so');
-    expect(dockerfile).toContain(
-      'docker-php-ext-install -j"$(nproc)" mbstring',
+
+    const mbstringBuild = dockerfile
+      .split(/^FROM /m)
+      .find((stage) => /^\S+ AS php-mbstring-build$/m.test(stage));
+    expect(mbstringBuild).toBeDefined();
+    expect(mbstringBuild).toMatch(/^RUN apk add --no-cache \$PHPIZE_DEPS$/m);
+    expect(mbstringBuild).toMatch(
+      /^RUN --network=none docker-php-ext-configure mbstring --disable-mbregex \\\n\s+&& docker-php-ext-install -j"\$\(nproc\)" mbstring$/m,
     );
+
+    const phpRuntime = dockerfile
+      .split(/^FROM /m)
+      .find((stage) => /^\S+ AS php-runtime$/m.test(stage));
+    expect(phpRuntime).toBeDefined();
+    expect(phpRuntime).not.toContain('apk add');
+    expect(phpRuntime).toContain('COPY --from=php-mbstring-build');
     expect(dockerfile).toContain('docker-php-ext-sodium.ini');
   });
 

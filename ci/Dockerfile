@@ -31,12 +31,16 @@ COPY package.json bun.lock ./
 RUN --mount=type=cache,target=/root/.bun/install/cache \
   bun ci --ignore-scripts
 
+FROM ${PHP_IMAGE} AS php-mbstring-build
+
+RUN apk add --no-cache $PHPIZE_DEPS
+RUN --network=none docker-php-ext-configure mbstring --disable-mbregex \
+  && docker-php-ext-install -j"$(nproc)" mbstring
+
 FROM ${PHP_IMAGE} AS php-runtime
 
-RUN apk add --no-cache --virtual .mbstring-build $PHPIZE_DEPS \
-  && docker-php-ext-configure mbstring --disable-mbregex \
-  && docker-php-ext-install -j"$(nproc)" mbstring \
-  && apk del .mbstring-build
+COPY --from=php-mbstring-build /usr/local/lib/php/extensions/ /usr/local/lib/php/extensions/
+COPY --from=php-mbstring-build /usr/local/etc/php/conf.d/docker-php-ext-mbstring.ini /usr/local/etc/php/conf.d/
 
 FROM php-runtime AS composer-deps
 
