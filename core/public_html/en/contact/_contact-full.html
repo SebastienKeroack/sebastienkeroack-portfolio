@@ -1,36 +1,80 @@
-      <form id="contact-form" action="contact-form-submit.php" method="post" target="contact-form-target"
+      <form id="contact-form" class="contact-card" aria-labelledby="contact-form-title"
+        action="contact-form-submit.php" method="post" target="contact-form-target"
         data-submitted-label="Submitted!" data-error-label="Unable to submit. Please try again.">
-        <label>
-          <input autocomplete="name" maxlength="255" name="name" required placeholder="Name" type="text">
-          <span>Name</span>
-        </label>
-        <label>
-          <input autocomplete="email" maxlength="255" name="email" required placeholder="E-mail" type="email">
-          <span>E-mail</span>
-        </label>
-        <label>
-          <input autocomplete="tel" maxlength="255" name="tel" placeholder="Phone (optional)" type="tel">
-          <span>Phone (optional)</span>
-        </label>
-        <label>
-          <input maxlength="255" name="subject" required placeholder="Subject" type="text">
-          <span>Subject</span>
-        </label>
-        <label>
-          <textarea name="message" required maxlength="16384" placeholder="Type your message details here..."></textarea>
-          <span>Message</span>
-        </label>
+        <div class="contact-card-header">
+          <h2 id="contact-form-title">Send a message</h2>
+        </div>
+        <div class="contact-fields">
+          <div class="field">
+            <label for="contact-name">Name <span class="required-mark" aria-hidden="true">*</span></label>
+            <input id="contact-name" autocomplete="name" enterkeyhint="next" maxlength="255" name="name"
+              placeholder="Your name" required type="text" data-error="contact-name-error">
+            <p id="contact-name-error" class="field-error">
+              <span class="field-error-icon" aria-hidden="true">!</span>
+              <span class="field-error-text">Please enter your name.</span>
+            </p>
+          </div>
+          <div class="field">
+            <label for="contact-email">E-mail <span class="required-mark" aria-hidden="true">*</span></label>
+            <input id="contact-email" autocapitalize="none" autocomplete="email" enterkeyhint="next"
+              inputmode="email" maxlength="255" name="email" placeholder="you@example.com" required
+              spellcheck="false" type="email" data-error="contact-email-error">
+            <p id="contact-email-error" class="field-error">
+              <span class="field-error-icon" aria-hidden="true">!</span>
+              <span class="field-error-text">Enter an email address in the format you@example.com.</span>
+            </p>
+          </div>
+          <div class="field">
+            <label for="contact-tel">Phone <span class="field-optional">(optional)</span></label>
+            <input id="contact-tel" autocomplete="tel" enterkeyhint="next" inputmode="tel" maxlength="255"
+              name="tel" pattern="[0-9 .+\-\(\)]*" placeholder="+1 514-555-0100" type="tel"
+              data-error="contact-tel-error">
+            <p id="contact-tel-error" class="field-error">
+              <span class="field-error-icon" aria-hidden="true">!</span>
+              <span class="field-error-text">Use digits, spaces, or . + - ( ) only.</span>
+            </p>
+          </div>
+          <div class="field">
+            <label for="contact-subject">Subject <span class="required-mark" aria-hidden="true">*</span></label>
+            <input id="contact-subject" enterkeyhint="next" maxlength="255" name="subject"
+              placeholder="Project inquiry or collaboration" required type="text"
+              data-error="contact-subject-error">
+            <p id="contact-subject-error" class="field-error">
+              <span class="field-error-icon" aria-hidden="true">!</span>
+              <span class="field-error-text">Please enter a subject.</span>
+            </p>
+          </div>
+          <div class="field">
+            <label for="contact-message">Message <span class="required-mark" aria-hidden="true">*</span></label>
+            <textarea id="contact-message" maxlength="16384" name="message"
+              placeholder="Share your project details, timeline, or question..." required
+              data-error="contact-message-error"></textarea>
+            <p id="contact-message-error" class="field-error">
+              <span class="field-error-icon" aria-hidden="true">!</span>
+              <span class="field-error-text">Please enter your message.</span>
+            </p>
+          </div>
+        </div>
         <div class="h-separator"></div>
         <small>
           By submitting this form, you agree to be responsible for its content and to comply with local and international laws.
           You also agree not to use this form to send spam or unsolicited commercial messages.
         </small>
-        <p>You can also contact me through my <a href="#social-links">social profiles</a>.</p>
-        <p class="verification-choice">To send this message, allow Google reCAPTCHA to check for spam. <a data-cookie-settings href="/en/cookies/">Choose verification settings</a>.</p>
-        <fieldset>
-          <div class="g-recaptcha"></div>
-          <button disabled type="submit">Submit Now</button>
-        </fieldset>
+        <p class="contact-alt">
+          <span>Or connect via my</span>
+          <a class="contact-link" href="#social-links">social profiles</a>
+        </p>
+        <div class="contact-actions">
+          <div class="contact-verification">
+            <p class="verification-choice">
+              <span>To send this message, allow Google reCAPTCHA to check for spam.</span>
+              <a data-cookie-settings href="/en/cookies/">Choose verification settings</a>
+            </p>
+            <div class="g-recaptcha"></div>
+          </div>
+          <button disabled type="submit">Send message</button>
+        </div>
+        <div class="visually-hidden" aria-live="polite" data-field-announcer></div>
         <iframe hidden name="contact-form-target" title="Contact form result"></iframe>
       </form>
       <script type="module" src="/assets/scripts/forms/contact.mjs"></script>

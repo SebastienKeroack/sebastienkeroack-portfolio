@@ -280,3 +280,123 @@ it(
     }
   },
 );
+
+it(
+  'delivers multipart HTML and plain-text emails with localized content and optional phone handling',
+  function (string $locale, string $tel, string $expectedAdminPrefix) {
+    $post = $_POST;
+    $environment = $_ENV;
+
+    $_POST = [
+      'g-recaptcha-response' => 'fixture',
+      'name' => 'Claire O\'Connor',
+      'email' => 'claire@example.test',
+      'tel' => $tel,
+      'subject' => 'Architecture & <script>alert(1)</script>',
+      'message' => "First paragraph.\n\nSecond paragraph.",
+    ];
+    $_ENV = [
+      'SMTP_USERNAME' => 'donotreply@sebastienkeroack.com',
+      'SMTP_NAME' => 'Sébastien Kéroack',
+      'SMTP_PASSWORD' => 'fixture-password',
+      'SMTP_HOST' => 'smtp.forwardemail.net',
+      'SMTP_CONTACT_RECIPIENT' => 'contact@sebastienkeroack.com',
+    ];
+
+    try {
+      Lang::initialize($locale);
+      $mail = new class extends PHPMailer {
+        /** @var list<array{subject: string, mimeHeader: string, mimeBody: string, body: string, altBody: string}> */
+        public array $sent = [];
+
+        public function __construct() {
+          parent::__construct(true);
+        }
+
+        #[\Override]
+        public function send(): bool {
+          if (!$this->preSend()) {
+            return false;
+          }
+          $this->sent[] = [
+            'subject' => $this->Subject,
+            'mimeHeader' => $this->MIMEHeader,
+            'mimeBody' => $this->MIMEBody,
+            'body' => $this->Body,
+            'altBody' => $this->AltBody,
+          ];
+          return true;
+        }
+
+        #[\Override]
+        public function smtpClose(): void {
+          // No network socket opened by preSend().
+        }
+      };
+
+      $form = new Contact(static fn(): bool => true, $mail);
+      $form->submit();
+
+      expect($form->toHTML())->toContain("data-value='true'");
+      expect($mail->sent)->toHaveCount(2);
+
+      [$admin, $confirm] = $mail->sent;
+
+      expect($admin['subject'])->toStartWith($expectedAdminPrefix);
+      expect($admin['mimeHeader'])->toMatch(
+        '/^Content-Type: multipart\/alternative;/im',
+      );
+      expect($admin['mimeBody'])
+        ->toContain('Content-Type: text/plain; charset=utf-8')
+        ->toContain('Content-Type: text/html; charset=utf-8');
+      expect($admin['body'])
+        ->toStartWith('<!DOCTYPE html>')
+        ->toContain('mailto:claire@example.test')
+        ->toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+        ->not->toContain('<script>');
+      expect($admin['altBody'])
+        ->toContain('Claire O\'Connor')
+        ->toContain('First paragraph.')
+        ->toContain('Second paragraph.');
+
+      expect($confirm['subject'])->toContain(
+        'Architecture & <script>alert(1)</script>',
+      );
+      expect($confirm['mimeHeader'])->toMatch(
+        '/^Content-Type: multipart\/alternative;/im',
+      );
+      expect($confirm['mimeBody'])
+        ->toContain('Content-Type: text/plain; charset=utf-8')
+        ->toContain('Content-Type: text/html; charset=utf-8');
+      expect($confirm['body'])
+        ->toStartWith('<!DOCTYPE html>')
+        ->toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+        ->not->toContain('<script>')
+        ->not->toContain('mailto:claire@example.test');
+      expect($confirm['altBody'])
+        ->toContain('Claire O\'Connor')
+        ->toContain('Architecture & <script>alert(1)</script>')
+        ->toContain('First paragraph.');
+
+      if ($tel === '') {
+        expect($admin['body'])->not->toContain('href="tel:');
+        expect($admin['altBody'])->not->toMatch('/^(?:Phone|Téléphone)\s*:/m');
+        expect($confirm['altBody'])->not->toMatch(
+          '/^(?:Phone|Téléphone)\s*:/m',
+        );
+      } else {
+        expect($admin['body'])->toContain('href="tel:+15145550194"');
+        expect($admin['altBody'])->toContain($tel);
+        expect($confirm['altBody'])->toContain($tel);
+      }
+    } finally {
+      $_POST = $post;
+      $_ENV = $environment;
+      Lang::clear();
+    }
+  },
+)->with([
+  'english without phone' => ['en', '', 'Contact form: '],
+  'english with phone' => ['en', '+1 (514) 555-0194', 'Contact form: '],
+  'french without phone' => ['fr', '', 'Formulaire de contact : '],
+]);

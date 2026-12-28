@@ -447,7 +447,7 @@ describe('built static site output', () => {
           expect(page.ogImage, name).toBeNull();
         }
 
-        if (/\/(?:contact|cookies|404)\.html$/.test(name))
+        if (/\/(?:cookies|404)\.html$/.test(name))
           expect(html.match(/rel="stylesheet"/g), name).toHaveLength(1);
 
         if (name.endsWith('/cookies/cookies.html')) {
@@ -457,6 +457,7 @@ describe('built static site output', () => {
         }
 
         if (name.endsWith('/contact/contact.html')) {
+          expect(html.match(/rel="stylesheet"/g), name).toHaveLength(2);
           expect(page.contactForm, name).toBe(false);
           expect(page.contactDetails, name).toBe(true);
         }

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace SKPortfolio\Forms;
 
 use Closure;
+use DateTimeImmutable;
+use DateTimeZone;
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception as PHPMailerException;
 use SKPortfolio\Lang;
@@ -183,14 +185,15 @@ final class Contact {
 
     $mail = null;
     $delivered = $confirmed = false;
+    $submittedAt = new DateTimeImmutable('now', new DateTimeZone('UTC'));
     try {
       $mail = $this->getMailer();
-      $delivered = $this->sendFormToWebmaster($mail);
+      $delivered = $this->sendFormToWebmaster($mail, $submittedAt);
       if ($delivered) {
         $mail->clearAddresses();
         $mail->clearReplyTos();
         $mail->clearCustomHeaders();
-        $confirmed = $this->sendConfirmationToUser($mail);
+        $confirmed = $this->sendConfirmationToUser($mail, $submittedAt);
       }
     } catch (PHPMailerException) {
       // The completed sends determine feedback without exposing SMTP details.
@@ -231,29 +234,52 @@ final class Contact {
     $mail->CharSet = PHPMailer::CHARSET_UTF8;
     $mail->Host = $_ENV['SMTP_HOST'] ?? '';
     $mail->Port = 465;
-    $mail->isHTML(false);
+    $mail->isHTML(true);
     return $mail;
   }
 
-  private function sendFormToWebmaster(PHPMailer $mail): bool {
-    $mail->addAddress($_ENV['SMTP_CONTACT_RECIPIENT'] ?? '');
-    $mail->addReplyTo($this->email, $this->name);
-    $mail->Subject = "Contact form: $this->subject";
-    $mail->Body = <<<EOT
-    Contact form submission
-    Name: $this->name
-    Phone: $this->tel
-    Email: $this->email
-    Message: $this->message
-    EOT;
+  private function sendEmail(PHPMailer $mail, ContactEmail $email): bool {
+    $mail->Subject = $email->subject;
+    $mail->Body = $email->html;
+    $mail->AltBody = $email->text;
     return $mail->send();
   }
 
-  private function sendConfirmationToUser(PHPMailer $mail): bool {
+  private function sendFormToWebmaster(
+    PHPMailer $mail,
+    DateTimeImmutable $submittedAt,
+  ): bool {
+    $mail->addAddress($_ENV['SMTP_CONTACT_RECIPIENT'] ?? '');
+    $mail->addReplyTo($this->email, $this->name);
+    return $this->sendEmail(
+      $mail,
+      ContactEmail::adminNotification(
+        $this->name,
+        $this->email,
+        $this->tel,
+        $this->subject,
+        $this->message,
+        $submittedAt,
+      ),
+    );
+  }
+
+  private function sendConfirmationToUser(
+    PHPMailer $mail,
+    DateTimeImmutable $submittedAt,
+  ): bool {
     $mail->addAddress($this->email, $this->name);
     $mail->addCustomHeader('Auto-Submitted', 'auto-replied');
-    $mail->Subject = Lang::get('mail_contact_form_subject_confirmation');
-    $mail->Body = Lang::get('mail_contact_form_message_confirmation');
-    return $mail->send();
+    return $this->sendEmail(
+      $mail,
+      ContactEmail::senderConfirmation(
+        $this->name,
+        $this->email,
+        $this->tel,
+        $this->subject,
+        $this->message,
+        $submittedAt,
+      ),
+    );
   }
 }

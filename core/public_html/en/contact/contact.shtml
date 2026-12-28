@@ -41,12 +41,12 @@
     <!-- Stylesheets -->
     <!--#include virtual="/_theme-quick-init.html"-->
     <link rel="stylesheet" href="/assets/styles/main.css">
-    <link rel="stylesheet" href="/assets/styles/components/contact.css" data-contact-only>
+    <!--#include virtual="/_contact-styles-{profile}.html"-->
 
   </head>
   <body>
     <!--#include virtual="/en/_header.html"-->
-    <main class="titled">
+    <main class="titled contact-page">
       <div>
         <div class="favicon"></div>
         <h1>Contact</h1>

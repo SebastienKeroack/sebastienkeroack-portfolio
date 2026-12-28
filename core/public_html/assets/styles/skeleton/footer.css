@@ -11,6 +11,13 @@ footer {
   padding: 25px var(--padding-lr) 10px var(--padding-lr);
   width: 100%;
 
+  > .social-symbols {
+    height: 0;
+    overflow: hidden;
+    position: absolute;
+    width: 0;
+  }
+
   /* Social | Theme | Language */
   > .footer-controls {
     align-items: center;
