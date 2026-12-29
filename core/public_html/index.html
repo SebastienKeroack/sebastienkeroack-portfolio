@@ -44,17 +44,7 @@
   </head>
   <body>
     <script>
-      const language = (
-        window.navigator.userLanguage || window.navigator.language
-      ).split("-")[0];
-      switch (language) {
-        case "fr":
-          window.location.replace(window.location.origin + "/fr/");
-          break;
-        default:
-          window.location.replace(window.location.origin + "/en/");
-          break;
-      }
+      location.replace(/^fr(?:-|$)/i.test(navigator.language) ? '/fr/' : '/en/');
     </script>
   </body>
 </html>

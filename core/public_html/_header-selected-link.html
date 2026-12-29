@@ -1,10 +1,11 @@
 <script>
   (() => {
-    const canonical = document.querySelector('link[rel="canonical"]');
-    if (!canonical) return;
-    const page = new URL(canonical.href).pathname.split('/').filter(Boolean).pop();
-    document
-      .getElementById(`header-nav-${page}`)
-      ?.classList.add('hyperlink-selected');
+    const page = document
+      .querySelector('link[rel="canonical"]')
+      ?.href.match(/\/([^/?#]+)\/?(?:[?#]|$)/)?.[1];
+    if (page)
+      document
+        .getElementById(`header-nav-${page}`)
+        ?.classList.add('hyperlink-selected');
   })();
 </script>

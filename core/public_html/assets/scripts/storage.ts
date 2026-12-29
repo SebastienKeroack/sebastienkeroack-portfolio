@@ -4,9 +4,11 @@
 export const draftKeys = {
   subject: 'undefined-store-subject',
   message: 'undefined-store-message',
-};
+} as const;
 
-export function read(key) {
+export type DraftFieldName = keyof typeof draftKeys;
+
+export function read(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
@@ -14,7 +16,7 @@ export function read(key) {
   }
 }
 
-export function write(key, value) {
+export function write(key: string, value: string): boolean {
   try {
     localStorage.setItem(key, value);
     return true;
@@ -23,7 +25,7 @@ export function write(key, value) {
   }
 }
 
-export function remove(...keys) {
+export function remove(...keys: readonly string[]): void {
   try {
     for (const key of keys) localStorage.removeItem(key);
   } catch {
@@ -31,6 +33,6 @@ export function remove(...keys) {
   }
 }
 
-export function clearDrafts() {
+export function clearDrafts(): void {
   remove(...Object.values(draftKeys));
 }

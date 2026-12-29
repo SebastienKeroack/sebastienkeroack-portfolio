@@ -40,16 +40,9 @@
   </head>
   <body>
     <script>
-      const language = (
-        window.navigator.userLanguage || window.navigator.language).split('-')[0];
-      switch(language) {
-        case "fr":
-          window.location.replace(window.location.origin + "/fr/404");
-          break;
-        default:
-          window.location.replace(window.location.origin + "/en/404");
-          break;
-      }
+      location.replace(
+        /^fr(?:-|$)/i.test(navigator.language) ? '/fr/404' : '/en/404',
+      );
     </script>
   </body>
 </html>
