@@ -12,7 +12,6 @@ It is accessible at [sebastienkeroack.com](https://sebastienkeroack.com).
 
 - [Features](#features)
 - [Run locally](#run-locally)
-  - [Windows](docs/windows/LOCAL-DEVELOPMENT.md)
 - [CI and image builds](#ci-and-image-builds)
 - [License](#license)
 
@@ -41,7 +40,7 @@ Compose starts Lighttpd (`runtime-frontend`) and a shell-free PHP-FPM image (`ru
 
 Sites platform deploys the dual-architecture `runtime-frontend` and `runtime-backend` images as non-root Lighttpd (port 8080) and PHP-FPM (port 9000) containers. The frontend image ships Lighttpd and its shared libraries from the pinned Debian snapshot, serves `/healthz` for HTTP probes, and serves build-time pre-compressed Brotli and gzip versions of text assets. HTML uses `Cache-Control: no-transform` to prevent Cloudflare from injecting Web Analytics before a visitor opts in. The portfolio loads Cloudflare Web Analytics after consent.
 
-`runtime-frontend` and `runtime-backend` build the site directly on the builder's architecture with Bun's native TypeScript, JavaScript, and CSS bundler without installing Bun development dependencies or running the parallel `ci` check stages; `docker buildx bake frontend backend` builds the runtime targets independently of `ci`. CI builds run `check-html`, `lint-ts`, `lint-style`, `lint-fmt`, `test-bun`, and `check-php` in parallel with read-only dependency mounts and reuse the Bun, Composer, and tool layers when only application sources change.
+`runtime-frontend` and `runtime-backend` build the site directly on the builder's architecture with Bun's native TypeScript, JavaScript, and CSS bundler without installing Bun development dependencies or running the parallel `ci` check stages; `docker buildx bake frontend backend` builds the runtime targets independently of `ci`. CI builds run `check-html`, `lint-ts`, `lint-style`, `lint-fmt`, `test-bun`, and `check-php` in parallel with stage-mounted dependencies (read-only Bun mounts and an ephemeral Composer vendor overlay) and reuse the Bun, Composer, and tool layers when only application sources change.
 
 To initialize Infra tooling and install the pinned pre-commit hooks:
 
