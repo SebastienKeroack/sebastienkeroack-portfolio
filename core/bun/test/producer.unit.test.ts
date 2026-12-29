@@ -81,8 +81,19 @@ describe('native producer inputs', () => {
 
     const testSection = tomlSection(bunfig, 'test');
     expect(testSection).toMatch(/^root = "core\/bun\/test"$/m);
+    expect(testSection).toMatch(/^coverageDir = "\.cache\/coverage"$/m);
     expect(testSection).toMatch(/^coverageThreshold\b/m);
   });
+
+  test.skipIf(!existsSync(join(root, 'tsconfig.base.json')))(
+    'keeps bun check stateless without root tsbuildinfo artifacts',
+    async () => {
+      const baseTsconfig = (await Bun.file(
+        join(root, 'tsconfig.base.json'),
+      ).json()) as { compilerOptions?: { incremental?: boolean } };
+      expect(baseTsconfig.compilerOptions?.incremental).toBe(false);
+    },
+  );
 });
 
 describe('native aggregates', () => {

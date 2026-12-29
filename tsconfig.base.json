@@ -5,6 +5,7 @@
     "moduleResolution": "bundler",
     "moduleDetection": "force",
     "allowImportingTsExtensions": true,
+    "incremental": false,
     "noEmit": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
