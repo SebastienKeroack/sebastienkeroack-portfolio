@@ -1,8 +1,12 @@
 **
+!.editorconfig
 !.gitignore
 !bunfig.toml
 !bun.lock
-!jsconfig.json
+!tsconfig.json
+!tsconfig.base.json
+!tsconfig.bun.json
+!tsconfig.browser.json
 !package.json
 !version.txt
 !core/bun/**

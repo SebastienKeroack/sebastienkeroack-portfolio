@@ -3,25 +3,29 @@ ARG ORIGIN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e7
 ARG PHP_IMAGE=php:8.6.0-fpm-alpine@sha256:04449e23e7c3dd2efab51369fae9c52a219567808b4134e434479f8b22b147ae
 ARG COMPOSER_IMAGE=composer/composer:2.11.4-bin@sha256:d3e0428ae2845c9a97ffc106720a3eacd8316729f976b760b29c226a84fce6af
 
-FROM ${COMPOSER_IMAGE} AS composer
+FROM --platform=$BUILDPLATFORM ${COMPOSER_IMAGE} AS composer
 
-FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS site
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS bun
 
+ENV BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
 WORKDIR /workspace
-COPY version.txt ./
-COPY core/bun/src core/bun/src
-COPY core/public_html core/public_html
+
+FROM bun AS site
+
+COPY --link version.txt ./
+COPY --link core/bun/src core/bun/src
+COPY --link core/public_html core/public_html
 
 ARG SOURCE_DATE_EPOCH
 ARG PROJECT_GIT_OID
 ARG RECAPTCHA_SITE_KEY
-RUN --network=none bun --no-install core/bun/src/build.mjs
+RUN --network=none bun --no-install core/bun/src/build.ts
 
-FROM ${BUN_IMAGE} AS bun-deps
+FROM bun AS bun-deps
 
-WORKDIR /workspace
-COPY package.json bun.lock ./
-RUN --mount=type=cache,target=/root/.bun/install/cache \
+RUN --mount=type=bind,source=package.json,target=package.json \
+  --mount=type=bind,source=bun.lock,target=bun.lock \
+  --mount=type=cache,id=portfolio-bun-install,target=/root/.bun/install/cache,sharing=locked \
   bun ci --ignore-scripts
 
 FROM ${PHP_IMAGE} AS php-mbstring-build
@@ -32,61 +36,136 @@ RUN --network=none docker-php-ext-configure mbstring --disable-mbregex \
 
 FROM ${PHP_IMAGE} AS php-runtime
 
-COPY --from=php-mbstring-build /usr/local/lib/php/extensions/ /usr/local/lib/php/extensions/
-COPY --from=php-mbstring-build /usr/local/etc/php/conf.d/docker-php-ext-mbstring.ini /usr/local/etc/php/conf.d/
+COPY --link --from=php-mbstring-build /usr/local/lib/php/extensions/ /usr/local/lib/php/extensions/
+COPY --link --from=php-mbstring-build /usr/local/etc/php/conf.d/docker-php-ext-mbstring.ini /usr/local/etc/php/conf.d/
 
-FROM php-runtime AS composer-deps
+FROM --platform=$BUILDPLATFORM ${PHP_IMAGE} AS composer-deps
 
 ENV COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_CACHE_DIR=/var/cache/composer
-COPY --from=composer /composer /usr/local/bin/composer
-COPY core/php/composer.* /workspace/core/php/
+COPY --link --from=composer /composer /usr/local/bin/composer
 
 FROM composer-deps AS prod-deps
 
-RUN --mount=type=cache,target=/var/cache/composer,sharing=locked \
+RUN --mount=type=bind,source=core/php/composer.json,target=/workspace/core/php/composer.json \
+  --mount=type=bind,source=core/php/composer.lock,target=/workspace/core/php/composer.lock \
+  --mount=type=cache,id=portfolio-composer,target=/var/cache/composer,sharing=locked \
   composer --working-dir /workspace/core/php install \
+  --ignore-platform-req=ext-mbstring \
   --no-ansi --no-dev --no-autoloader --no-interaction --no-progress --prefer-dist
 
 FROM prod-deps AS prod-autoload
 
-COPY core/php/src /workspace/core/php/src
-RUN --network=none composer --working-dir /workspace/core/php dump-autoload --no-dev --classmap-authoritative
+RUN --network=none \
+  --mount=type=bind,source=core/php/composer.json,target=/workspace/core/php/composer.json \
+  --mount=type=bind,source=core/php/composer.lock,target=/workspace/core/php/composer.lock \
+  --mount=type=bind,source=core/php/src,target=/workspace/core/php/src \
+  composer --working-dir /workspace/core/php dump-autoload --no-dev --classmap-authoritative
 
 FROM composer-deps AS dev-deps
 
-RUN --mount=type=cache,target=/var/cache/composer,sharing=locked \
+RUN --mount=type=bind,source=core/php/composer.json,target=/workspace/core/php/composer.json \
+  --mount=type=bind,source=core/php/composer.lock,target=/workspace/core/php/composer.lock \
+  --mount=type=cache,id=portfolio-composer,target=/var/cache/composer,sharing=locked \
   composer --working-dir /workspace/core/php install \
+  --ignore-platform-req=ext-mbstring \
   --no-ansi --no-interaction --no-progress --prefer-dist
 
-FROM php-runtime AS tools
+FROM bun AS vnu-runtime
 
-ENV BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
-RUN apk add --no-cache git libstdc++
-COPY --from=bun-deps /usr/local/bin/bun /usr/local/bin/bun
+RUN --mount=type=cache,id=portfolio-apk-vnu,target=/var/cache/apk,sharing=locked \
+  apk add --cache-dir /var/cache/apk --cache-packages openjdk21-jre-headless
+
+FROM bun AS bun-tools
+
+RUN --mount=type=cache,id=portfolio-apk-git,target=/var/cache/apk,sharing=locked \
+  apk add --cache-dir /var/cache/apk --cache-packages git
+
+FROM vnu-runtime AS check-html
+
+RUN --network=none \
+  --mount=type=bind,from=bun-deps,source=/workspace/node_modules/vnu-jar,target=/workspace/node_modules/vnu-jar \
+  --mount=type=bind,from=site,source=/workspace/build/public_html,target=/workspace/build/public_html \
+  --mount=type=bind,source=package.json,target=/workspace/package.json \
+  bun run lint:html-validator && touch /ok
+
+FROM bun AS lint-ts
+
+RUN --network=none \
+  --mount=type=bind,from=bun-deps,source=/workspace/node_modules,target=/workspace/node_modules \
+  --mount=type=bind,source=bunfig.toml,target=/workspace/bunfig.toml \
+  --mount=type=bind,source=tsconfig.json,target=/workspace/tsconfig.json \
+  --mount=type=bind,source=tsconfig.base.json,target=/workspace/tsconfig.base.json \
+  --mount=type=bind,source=tsconfig.bun.json,target=/workspace/tsconfig.bun.json \
+  --mount=type=bind,source=tsconfig.browser.json,target=/workspace/tsconfig.browser.json \
+  --mount=type=bind,source=package.json,target=/workspace/package.json \
+  --mount=type=bind,source=core/bun,target=/workspace/core/bun \
+  --mount=type=bind,source=core/public_html/assets/scripts,target=/workspace/core/public_html/assets/scripts \
+  bun run --parallel --no-exit-on-error lint:bun lint:typecheck && touch /ok
+
+FROM bun AS lint-style
+
+RUN --network=none \
+  --mount=type=bind,from=bun-deps,source=/workspace/node_modules,target=/workspace/node_modules \
+  --mount=type=bind,source=.gitignore,target=/workspace/.gitignore \
+  --mount=type=bind,source=package.json,target=/workspace/package.json \
+  --mount=type=bind,source=core/bun/.stylelintrc.yaml,target=/workspace/core/bun/.stylelintrc.yaml \
+  --mount=type=bind,source=core/public_html/assets/styles,target=/workspace/core/public_html/assets/styles \
+  bun run lint:stylelint && touch /ok
+
+FROM bun AS lint-fmt
+
+RUN --network=none \
+  --mount=type=bind,from=bun-deps,source=/workspace/node_modules,target=/workspace/node_modules \
+  --mount=type=bind,source=.editorconfig,target=/workspace/.editorconfig \
+  --mount=type=bind,source=bunfig.toml,target=/workspace/bunfig.toml \
+  --mount=type=bind,source=tsconfig.json,target=/workspace/tsconfig.json \
+  --mount=type=bind,source=tsconfig.base.json,target=/workspace/tsconfig.base.json \
+  --mount=type=bind,source=tsconfig.bun.json,target=/workspace/tsconfig.bun.json \
+  --mount=type=bind,source=tsconfig.browser.json,target=/workspace/tsconfig.browser.json \
+  --mount=type=bind,source=package.json,target=/workspace/package.json \
+  --mount=type=bind,source=core/bun,target=/workspace/core/bun \
+  --mount=type=bind,source=core/php,target=/workspace/core/php \
+  --mount=type=bind,source=core/public_html,target=/workspace/core/public_html \
+  bun run lint:prettier && touch /ok
+
+FROM bun-tools AS test-bun
+
+RUN --network=none \
+  --mount=type=bind,from=bun-deps,source=/workspace/node_modules,target=/workspace/node_modules \
+  --mount=type=bind,source=bunfig.toml,target=/workspace/bunfig.toml \
+  --mount=type=bind,source=package.json,target=/workspace/package.json \
+  --mount=type=bind,source=version.txt,target=/workspace/version.txt \
+  --mount=type=bind,source=ci/lighttpd,target=/workspace/ci/lighttpd \
+  --mount=type=bind,source=core/bun,target=/workspace/core/bun \
+  --mount=type=bind,source=core/public_html,target=/workspace/core/public_html \
+  --mount=type=tmpfs,target=/workspace/.cache \
+  --mount=type=tmpfs,target=/tmp \
+  bun run test:bun && touch /ok
+
+FROM php-runtime AS check-php
+
 WORKDIR /workspace
+RUN --network=none \
+  --mount=type=bind,from=dev-deps,source=/workspace/core/php/vendor,target=/workspace/core/php/vendor \
+  --mount=type=bind,source=core/php/composer.json,target=/workspace/core/php/composer.json \
+  --mount=type=bind,source=core/php/phpcs.xml,target=/workspace/core/php/phpcs.xml \
+  --mount=type=bind,source=core/php/phpunit.xml,target=/workspace/core/php/phpunit.xml \
+  --mount=type=bind,source=core/php/language,target=/workspace/core/php/language \
+  --mount=type=bind,source=core/php/src,target=/workspace/core/php/src \
+  --mount=type=bind,source=core/php/test,target=/workspace/core/php/test \
+  --mount=type=bind,source=core/public_html/contact-form-submit.php,target=/workspace/core/public_html/contact-form-submit.php \
+  php core/php/vendor/bin/phpcs --standard=core/php/phpcs.xml \
+  && php core/php/vendor/bin/pest --configuration=core/php/phpunit.xml --colors=always --test-directory=test \
+  && touch /ok
 
-FROM tools AS build
+FROM scratch AS ci
 
-ARG RUN_LINT=true
-ARG RUN_TESTS=true
-
-COPY --from=bun-deps /workspace/node_modules /workspace/node_modules
-COPY --from=dev-deps /workspace/core/php/vendor /workspace/core/php/vendor
-COPY .gitignore bunfig.toml jsconfig.json package.json version.txt ./
-COPY ci/lighttpd ci/lighttpd
-COPY core/bun core/bun
-COPY core/php core/php
-COPY core/public_html core/public_html
-
-RUN --network=none if [ "${RUN_LINT}" = "true" ]; then bun run lint:all; fi
-RUN --network=none if [ "${RUN_TESTS}" = "true" ]; then bun run test:all; fi
-
-FROM tools AS ci
-
-RUN apk add --no-cache openjdk21-jre-headless
-RUN --network=none --mount=from=build,source=/workspace,target=/workspace,rw \
-  bun run build \
-  && bun run lint:html-validator
+COPY --from=check-html /ok /check-html
+COPY --from=lint-ts /ok /lint-ts
+COPY --from=lint-style /ok /lint-style
+COPY --from=lint-fmt /ok /lint-fmt
+COPY --from=test-bun /ok /test-bun
+COPY --from=check-php /ok /check-php
 
 FROM ${ORIGIN_IMAGE} AS origin
 FROM --platform=$BUILDPLATFORM ${ORIGIN_IMAGE} AS origin-debs
@@ -122,11 +201,11 @@ RUN --mount=from=origin-debs,source=/var/cache/apt/archives,target=/debs \
 
 FROM scratch AS runtime-frontend
 
-COPY --from=origin-files /runtime /
-COPY ci/lighttpd/lighttpd.conf /etc/portfolio/
-COPY --from=site /workspace/build/public_html /var/www/public_html
-COPY --from=site /workspace/build/compressed /var/www/compressed
-COPY --from=site /workspace/build/runtime/contact.json /etc/portfolio/runtime/contact.json
+COPY --link --from=origin-files /runtime /
+COPY --link ci/lighttpd/lighttpd.conf /etc/portfolio/
+COPY --link --from=site /workspace/build/public_html /var/www/public_html
+COPY --link --from=site /workspace/build/compressed /var/www/compressed
+COPY --link --from=site /workspace/build/runtime/contact.json /etc/portfolio/runtime/contact.json
 
 USER 65532:65532
 EXPOSE 8080
@@ -164,13 +243,13 @@ RUN set -eu; \
 
 FROM scratch AS runtime-backend
 
-COPY --from=php-files /runtime /
+COPY --link --from=php-files /runtime /
 WORKDIR /var/www
-COPY core/php/language core/php/language
-COPY core/php/src core/php/src
-COPY --from=prod-autoload /workspace/core/php/vendor core/php/vendor
-COPY --from=site /workspace/build/public_html/contact-form-submit.php public_html/
-COPY ci/php/pool.conf /usr/local/etc/php-fpm.d/zzz-portfolio.conf
+COPY --link core/php/language core/php/language
+COPY --link core/php/src core/php/src
+COPY --link --from=prod-autoload /workspace/core/php/vendor core/php/vendor
+COPY --link --from=site /workspace/build/public_html/contact-form-submit.php public_html/
+COPY --link ci/php/pool.conf /usr/local/etc/php-fpm.d/zzz-portfolio.conf
 
 USER 65532:65532
 EXPOSE 9000

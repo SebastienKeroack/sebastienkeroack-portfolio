@@ -5,6 +5,7 @@
   "checks": {
     "ci": {
       "paths": [
+        ".editorconfig",
         ".gitignore",
         "bun.lock",
         "bunfig.toml",
@@ -13,8 +14,11 @@
         "ci/lighttpd",
         "ci/php",
         "core",
-        "jsconfig.json",
         "package.json",
+        "tsconfig.base.json",
+        "tsconfig.browser.json",
+        "tsconfig.bun.json",
+        "tsconfig.json",
         "version.txt"
       ]
     }

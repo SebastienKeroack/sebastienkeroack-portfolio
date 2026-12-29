@@ -2,7 +2,7 @@
 
 This repository builds the multilingual portfolio served by the Sites platform on Kubernetes.
 
-The website features dynamic content localization, enabling seamless transitions between multiple languages, such as English and French. Its modular and scalable architecture ensures easy maintenance and extensibility. The development stack includes HTML and CSS for visual rendering, JavaScript for client-side interactions, and PHP for server-side logic.
+The website features dynamic content localization, enabling seamless transitions between multiple languages, such as English and French. Its modular and scalable architecture ensures easy maintenance and extensibility. The development stack includes HTML and CSS for visual rendering, TypeScript for client-side interactions and the build toolchain, and PHP for server-side logic.
 
 Key features include dynamic language loading, adaptive theme integration (light/dark mode), social media meta tag optimization, secure forms with Google Cloud reCAPTCHA Enterprise, and a structured architecture for efficiently managing both static and dynamic content.
 
@@ -22,7 +22,7 @@ It is accessible at [sebastienkeroack.com](https://sebastienkeroack.com).
 - Theme integration based on system preferences (light/dark mode)
 - Social media meta tag support for enhanced sharing
 - Modular and scalable architecture
-- Backend: PHP; Frontend: CSS, HTML/SHTML and JavaScript
+- Backend: PHP; Frontend: CSS, HTML/SHTML, and TypeScript
 - Google Cloud reCAPTCHA Enterprise integration for the contact form to enhance security
 
 ## Run locally
@@ -37,11 +37,11 @@ docker compose --env-file .env -f ci/docker-compose.yaml up --build
 
 With [direnv](https://direnv.net/) allowed on `.envrc`, Infra's `use keroack` exports `PROJECT_VERSION` from `version.txt`. Without direnv, pass `PROJECT_VERSION="$(cat version.txt)"` or let Compose fall back to `local`.
 
-Compose starts Lighttpd (`runtime-frontend`) and a shell-free PHP-FPM image (`runtime-backend`), loading `.secret` only into the `backend` service so the `frontend` container never sees backend credentials. Run PHP CLI tools in the Dockerfile’s `build` stage. Public settings (`.env`) configure Google Cloud reCAPTCHA Enterprise (`RECAPTCHA_PROJECT_ID`, `RECAPTCHA_SITE_KEY`, `RECAPTCHA_ALLOWED_HOSTNAMES`) and `donotreply@sebastienkeroack.com` via Forward Email SMTPS; populate `RECAPTCHA_API_KEY` and `SMTP_PASSWORD` in `.secret` (or set `RECAPTCHA_API_KEY_FILE` and `SMTP_PASSWORD_FILE` to mounted secret files in Kubernetes pods, which take precedence and fail closed when unreadable or empty). The frontend (`runtime-frontend`) serves the public site key at `/contact-config.json` from `/etc/portfolio/runtime/contact.json`, allowing Kubernetes pods to mount a ConfigMap at `/etc/portfolio/runtime` without rebuilding the image; Compose writes `.env`’s `RECAPTCHA_SITE_KEY` into that default file at build time.
+Compose starts Lighttpd (`runtime-frontend`) and a shell-free PHP-FPM image (`runtime-backend`), loading `.secret` only into the `backend` service so the `frontend` container never sees backend credentials. Public settings (`.env`) configure Google Cloud reCAPTCHA Enterprise (`RECAPTCHA_PROJECT_ID`, `RECAPTCHA_SITE_KEY`, `RECAPTCHA_ALLOWED_HOSTNAMES`) and `donotreply@sebastienkeroack.com` via Forward Email SMTPS; populate `RECAPTCHA_API_KEY` and `SMTP_PASSWORD` in `.secret` (or set `RECAPTCHA_API_KEY_FILE` and `SMTP_PASSWORD_FILE` to mounted secret files in Kubernetes pods, which take precedence and fail closed when unreadable or empty). The frontend (`runtime-frontend`) serves the public site key at `/contact-config.json` from `/etc/portfolio/runtime/contact.json`, allowing Kubernetes pods to mount a ConfigMap at `/etc/portfolio/runtime` without rebuilding the image; Compose writes `.env`’s `RECAPTCHA_SITE_KEY` into that default file at build time.
 
 Sites platform deploys the dual-architecture `runtime-frontend` and `runtime-backend` images as non-root Lighttpd (port 8080) and PHP-FPM (port 9000) containers. The frontend image ships Lighttpd and its shared libraries from the pinned Debian snapshot, serves `/healthz` for HTTP probes, and serves build-time pre-compressed Brotli and gzip versions of text assets. HTML uses `Cache-Control: no-transform` to prevent Cloudflare from injecting Web Analytics before a visitor opts in. The portfolio loads Cloudflare Web Analytics after consent.
 
-`runtime-frontend` and `runtime-backend` build the site directly on the builder's architecture with Bun's native JavaScript and CSS minifiers without installing JavaScript development dependencies or running the `build` test stage; `docker buildx bake frontend backend` builds the runtime targets independently of `ci`. CI builds reuse the Bun and Composer lockfile layers when only application sources change.
+`runtime-frontend` and `runtime-backend` build the site directly on the builder's architecture with Bun's native TypeScript, JavaScript, and CSS bundler without installing Bun development dependencies or running the parallel `ci` check stages; `docker buildx bake frontend backend` builds the runtime targets independently of `ci`. CI builds run `check-html`, `lint-ts`, `lint-style`, `lint-fmt`, `test-bun`, and `check-php` in parallel with read-only dependency mounts and reuse the Bun, Composer, and tool layers when only application sources change.
 
 To initialize Infra tooling and install the pinned pre-commit hooks:
 
@@ -58,7 +58,7 @@ To run all linters, Bun and PHP tests, site build, and offline Nu HTML validatio
 docker buildx bake --set '*.output=type=cacheonly' ci
 ```
 
-To run the checks directly on the host, install Bun, PHP, Composer, and Java 17 or newer, then run `bun ci --ignore-scripts`, `bun run lint:all`, `bun run test:all`, `bun run build`, and `bun run lint:html-validator`. Set `PORTFOLIO_FRONTEND_IMAGE` and `PORTFOLIO_BACKEND_IMAGE` to the local image tags and `PORTFOLIO_FRONTEND_URL` to the running origin to include image size, OPcache and HTTP checks. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
+To run the checks directly on the host, install Bun, PHP, Composer, and Java 17 or newer, then run `bun ci --ignore-scripts`, `bun run lint:all` (including `bun run lint:typecheck`), `bun run test:all` (or `bun run test:coverage` for text and LCOV reports), `bun run build`, and `bun run lint:html-validator`. Run `bun run bench` to benchmark the bundler, CSS obfuscator, and version helpers. Set `PORTFOLIO_FRONTEND_IMAGE` and `PORTFOLIO_BACKEND_IMAGE` to the local image tags and `PORTFOLIO_FRONTEND_URL` to the running origin to include image size, OPcache and HTTP checks. Bun reports the release from `version.txt` with the source revision in the build log and asset manifest.
 
 ## CI and image builds
 

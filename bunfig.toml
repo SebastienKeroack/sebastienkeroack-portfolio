@@ -8,6 +8,7 @@ auto = "disable"
 [lint]
 ignorePath = "core/bun/.prettierignore"
 maxWarnings = 0
+typeAware = true
 
 [run]
 bun = true
@@ -15,3 +16,5 @@ noOrphans = true
 
 [test]
 root = "core/bun/test"
+coverageThreshold = { lines = 0.9, functions = 0.9 }
+coveragePathIgnorePatterns = ["core/bun/test/**", "core/bun/bench/**"]

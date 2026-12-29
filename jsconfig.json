@@ -1,9 +1,0 @@
-{
-  "compilerOptions": {
-    "types": ["bun-types"],
-    "module": "esnext",
-    "target": "esnext",
-    "checkJs": false
-  },
-  "exclude": ["node_modules", "build", "core/php/vendor"]
-}
