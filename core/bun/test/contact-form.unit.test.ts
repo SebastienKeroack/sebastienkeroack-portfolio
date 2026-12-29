@@ -2,21 +2,168 @@ import { expect, mock, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { bundle as bundleSite } from '../src/internal/bundle.mjs';
+import { bundle as bundleSite } from '../src/internal/bundle.ts';
+
+type EventCallback = (event: unknown) => void;
+
+interface MockEventTarget {
+  addEventListener: (
+    type: string,
+    callback: EventCallback,
+    capture?: boolean,
+  ) => void;
+  dispatchEvent: (event: { type: string; target?: unknown }) => void;
+}
+
+interface MockField extends MockEventTarget {
+  name: string;
+  value: string;
+  dataset?: { error?: string };
+  labels?: Array<{ textContent: string }>;
+  setUserInvalid?: (next: boolean) => void;
+  matches?: (selector: string) => boolean;
+  getAttribute?: (key: string) => string | null;
+  setAttribute?: (key: string, val: string) => void;
+  removeAttribute?: (key: string) => void;
+  hasAttribute?: (key: string) => boolean;
+}
+
+interface MockControl extends MockField {
+  dataset: { error?: string };
+  labels: Array<{ textContent: string }>;
+  setUserInvalid: (next: boolean) => void;
+  matches: (selector: string) => boolean;
+  getAttribute: (key: string) => string | null;
+  setAttribute: (key: string, val: string) => void;
+  removeAttribute: (key: string) => void;
+  hasAttribute: (key: string) => boolean;
+  getDescribedByWrites: () => number;
+  getMatchesCalls: () => number;
+}
+
+interface MockErrorNode {
+  textContent: string;
+  querySelector: (selector: string) => { textContent: string } | null;
+}
+
+interface MockTimer {
+  fn: () => void;
+  delay: number;
+}
+
+interface MockFetchResponse {
+  ok: boolean;
+  status?: number;
+  json?: () => Promise<unknown>;
+}
+
+type MockFetchFn = ReturnType<
+  typeof mock<(...args: unknown[]) => Promise<MockFetchResponse>>
+> & {
+  json?: ReturnType<typeof mock>;
+};
+
+interface RenderChallenge {
+  sitekey: string;
+  theme?: string;
+  callback: () => void;
+  'expired-callback': () => void;
+  'error-callback': () => void;
+}
+
+interface FrameDocument {
+  documentElement: {
+    dataset: { theme?: string };
+    lang?: string;
+    dir?: string;
+  };
+  querySelector: (selector: string) => {
+    dataset: { value: string };
+    parentElement: { getBoundingClientRect: () => { height: number } } | null;
+    querySelectorAll?: (selector: string) => Array<{ textContent: string }>;
+    textContent: string;
+  } | null;
+}
+
+interface MockFrame extends MockEventTarget {
+  before: ReturnType<typeof mock>;
+  focus: ReturnType<typeof mock>;
+  hidden: boolean;
+  height?: string;
+  tabIndex?: number;
+  contentDocument?: FrameDocument | null;
+}
+
+interface MockStatus {
+  focus: ReturnType<typeof mock>;
+  setAttribute: ReturnType<typeof mock>;
+  hidden?: boolean;
+  textContent?: string;
+  tabIndex?: number;
+}
+
+interface MockScript extends EventTarget {
+  dataset: Record<string, string | undefined>;
+  src?: string;
+}
+
+interface MockBrowser {
+  clearTimeout: ReturnType<typeof mock>;
+  document: unknown;
+  fetch: MockFetchFn | undefined;
+  getComputedStyle: () => { width: string };
+  grecaptcha: {
+    enterprise: {
+      render: ReturnType<
+        typeof mock<
+          (container: unknown, params: RenderChallenge) => number | undefined
+        >
+      >;
+      reset: ReturnType<typeof mock<(widget: number) => void>>;
+    };
+  };
+  MutationObserver: new (callback: () => void) => {
+    observe: ReturnType<typeof mock>;
+  };
+  recaptchaOnLoad?: () => void;
+  setTimeout: (fn: () => void, delay?: number) => number;
+  URLSearchParams: typeof URLSearchParams;
+}
+
+interface ContactManifest {
+  assets: Record<string, string>;
+  css: {
+    classes: Record<string, string>;
+  };
+}
+
+interface HarnessOptions {
+  controls?: MockField[];
+  errorNodes?: Map<string, MockErrorNode>;
+  fetch?: MockFetchFn;
+  lang?: string;
+  storage?: () => {
+    getItem: (key: string) => string | undefined;
+    setItem: (key: string, value: string) => unknown;
+    removeItem: (key: string) => unknown;
+  };
+  timers?: MockTimer[];
+}
 
 const root = resolve(import.meta.dir, '../../..');
 const scratch = join(root, '.cache', 'contact-form-tests');
 const stylesDir = resolve(import.meta.dir, '../../public_html/assets/styles');
 const controller = resolve(
   import.meta.dir,
-  '../../public_html/assets/scripts/forms/contact.mjs',
+  '../../public_html/assets/scripts/forms/contact.ts',
 );
 const {
   outputs: [bundle],
 } = await Bun.build({ entrypoints: [controller], format: 'iife' });
+if (!bundle) throw new Error('Expected contact bundle output');
 
-function eventTarget() {
-  const listeners = new Map();
+function eventTarget(): MockEventTarget {
+  const listeners = new Map<string, EventCallback[]>();
   return {
     addEventListener: (type, callback) => {
       const list = listeners.get(type) ?? [];
@@ -29,43 +176,77 @@ function eventTarget() {
   };
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const flush = (): Promise<void> =>
+  new Promise((resolveFlush) => setTimeout(resolveFlush, 0));
 
-function makeControl(name, { labelText = name, errorId, describedBy } = {}) {
-  const attrs = new Map();
+function assertDefined<T>(value: T | null | undefined, label: string): T {
+  if (value === null || value === undefined) {
+    throw new Error(`Expected ${label} to be defined`);
+  }
+  return value;
+}
+
+function makeControl(
+  name: string,
+  {
+    labelText = name,
+    errorId,
+    describedBy,
+  }: {
+    labelText?: string;
+    errorId?: string;
+    describedBy?: string;
+  } = {},
+): MockControl {
+  const attrs = new Map<string, string>();
   if (describedBy) attrs.set('aria-describedby', describedBy);
   let userInvalid = false;
+  let describedByWrites = 0;
+  let matchesCalls = 0;
   return {
     ...eventTarget(),
     dataset: errorId ? { error: errorId } : {},
     labels: [{ textContent: labelText }],
     name,
     value: '',
-    setUserInvalid(next) {
+    setUserInvalid(next: boolean) {
       userInvalid = next;
     },
-    matches(selector) {
+    matches(selector: string) {
+      matchesCalls++;
       if (selector === 'input, textarea') return true;
       if (selector === ':user-invalid') return userInvalid;
       return false;
     },
-    getAttribute: (key) => attrs.get(key) ?? null,
-    setAttribute: (key, val) => attrs.set(key, String(val)),
-    removeAttribute: (key) => attrs.delete(key),
-    hasAttribute: (key) => attrs.has(key),
+    getAttribute: (key: string) => attrs.get(key) ?? null,
+    setAttribute: (key: string, val: string) => {
+      if (key === 'aria-describedby') describedByWrites++;
+      attrs.set(key, String(val));
+    },
+    removeAttribute: (key: string) => {
+      if (key === 'aria-describedby') describedByWrites++;
+      attrs.delete(key);
+    },
+    hasAttribute: (key: string) => attrs.has(key),
+    getDescribedByWrites: () => describedByWrites,
+    getMatchesCalls: () => matchesCalls,
   };
 }
 
 function createContactHarness({
   controls,
-  errorNodes = new Map(),
+  errorNodes = new Map<string, MockErrorNode>(),
   fetch,
   lang = 'en',
   storage,
   timers,
-} = {}) {
-  const page = { dataset: { theme: 'light' }, lang, dir: 'ltr' };
-  const fields = new Map(
+}: HarnessOptions = {}) {
+  const page: {
+    dataset: { theme: string; cookieChoices?: string };
+    lang: string;
+    dir: string;
+  } = { dataset: { theme: 'light' }, lang, dir: 'ltr' };
+  const fields = new Map<string, MockField>(
     (
       controls ?? [
         { ...eventTarget(), name: 'subject', value: '' },
@@ -73,28 +254,35 @@ function createContactHarness({
       ]
     ).map((control) => [control.name, control]),
   );
-  const button = {
+  const button: {
+    dataset: { submitted?: string };
+    disabled: boolean;
+    style: { width?: string };
+    textContent: string;
+  } = {
     dataset: {},
     disabled: true,
     style: {},
     textContent: 'Submit',
   };
   const captcha = {};
+  const verificationChoice: { hidden?: boolean } = {};
   const announcer = { textContent: '' };
-  const status = {
+  const status: MockStatus = {
     focus: mock(),
     setAttribute: mock(),
   };
-  const script = Object.assign(new EventTarget(), { dataset: {} });
-  const frame = Object.assign(eventTarget(), {
+  const script: MockScript = Object.assign(new EventTarget(), { dataset: {} });
+  const frame: MockFrame = Object.assign(eventTarget(), {
     before: mock(),
     focus: mock(),
     hidden: true,
   });
-  const formAttrs = new Map();
-  const elements = new Map([
+  const formAttrs = new Map<string, string>();
+  const querySelectorCalls = new Map<string, number>();
+  const elements = new Map<string, unknown>([
     ['iframe', frame],
-    ['.verification-choice', {}],
+    ['.verification-choice', verificationChoice],
     ['button[type="submit"]', button],
     ['.g-recaptcha', captcha],
     ['[data-field-announcer]', announcer],
@@ -104,40 +292,56 @@ function createContactHarness({
       submittedLabel: lang === 'fr' ? 'Soumis\u00a0!' : 'Submitted!',
       errorLabel: lang === 'fr' ? 'Réessayez.' : 'Try again.',
     },
-    elements: { namedItem: (name) => fields.get(name) },
-    getAttribute: (key) => formAttrs.get(key) ?? null,
-    querySelector: (selector) => elements.get(selector) ?? null,
-    querySelectorAll: (selector) =>
+    elements: { namedItem: (name: string) => fields.get(name) ?? null },
+    getAttribute: (key: string) => formAttrs.get(key) ?? null,
+    querySelector: (selector: string) => {
+      querySelectorCalls.set(
+        selector,
+        (querySelectorCalls.get(selector) ?? 0) + 1,
+      );
+      return elements.get(selector) ?? null;
+    },
+    querySelectorAll: (selector: string) =>
       selector === 'input, textarea' ? [...fields.values()] : [],
-    removeAttribute: (key) => formAttrs.delete(key),
-    setAttribute: (key, val) => formAttrs.set(key, String(val)),
+    removeAttribute: (key: string) => {
+      formAttrs.delete(key);
+    },
+    setAttribute: (key: string, val: string) => {
+      formAttrs.set(key, String(val));
+    },
   });
   const document = {
     ...eventTarget(),
     documentElement: page,
-    getElementById: (id) =>
+    getElementById: (id: string) =>
       id === 'contact-form' ? form : (errorNodes.get(id) ?? null),
-    createElement: (tag) => (tag === 'p' ? status : script),
+    createElement: (tag: string) => (tag === 'p' ? status : script),
     head: { append: mock() },
   };
   const grecaptcha = {
-    enterprise: { render: mock(() => 0), reset: mock() },
+    enterprise: {
+      render: mock(
+        (_container: unknown, _params: RenderChallenge): number | undefined =>
+          0,
+      ),
+      reset: mock((_widget: number) => {}),
+    },
   };
-  let repaint;
+  let repaint: (() => void) | undefined;
   const observe = mock();
-  const browser = {
+  const browser: MockBrowser = {
     clearTimeout: mock(),
     document,
     fetch,
     getComputedStyle: () => ({ width: '80px' }),
     grecaptcha,
     MutationObserver: class {
-      constructor(callback) {
+      constructor(callback: () => void) {
         repaint = callback;
       }
       observe = observe;
     },
-    setTimeout: (fn, delay) => {
+    setTimeout: (fn, delay = 0) => {
       if (timers) {
         timers.push({ fn, delay });
         return timers.length;
@@ -160,20 +364,22 @@ function createContactHarness({
     grecaptcha,
     observe,
     page,
-    repaint: () => repaint(),
+    querySelectorCalls,
+    repaint: () => repaint?.(),
     script,
     status,
+    verificationChoice,
   };
 }
 
-test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
+test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'] as const)(
   'the Contact form retries and themes the result with storage mode %s',
   async (fault) => {
-    const drafts = new Map([
+    const drafts = new Map<string, string>([
       ['undefined-store-subject', 'Saved subject'],
       ['undefined-store-message', 'Saved message'],
     ]);
-    function storageMethod(method, action) {
+    function storageMethod<T>(method: string, action: () => T): T {
       if (method === fault)
         throw new DOMException(
           'Storage unavailable',
@@ -181,10 +387,13 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
         );
       return action();
     }
-    const fetchConfig = mock(async () => ({
-      ok: true,
-      json: async () => ({ recaptchaSiteKey: '  fake-public-key  ' }),
-    }));
+    const fetchConfig = mock(() =>
+      Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({ recaptchaSiteKey: '  fake-public-key  ' }),
+      }),
+    );
     const {
       browser,
       button,
@@ -195,36 +404,48 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
       grecaptcha,
       observe,
       page,
+      querySelectorCalls,
       repaint,
       script,
       status,
+      verificationChoice,
     } = createContactHarness({
       fetch: fetchConfig,
       lang: 'fr',
       storage: () =>
         storageMethod('access', () => ({
-          getItem: (key) => storageMethod('getItem', () => drafts.get(key)),
-          setItem: (key, value) =>
+          getItem: (key: string) =>
+            storageMethod('getItem', () => drafts.get(key)),
+          setItem: (key: string, value: string) =>
             storageMethod('setItem', () => drafts.set(key, value)),
-          removeItem: (key) =>
+          removeItem: (key: string) =>
             storageMethod('removeItem', () => drafts.delete(key)),
         })),
     });
+    const subjectField = assertDefined(fields.get('subject'), 'subject field');
+    const messageField = assertDefined(fields.get('message'), 'message field');
     const source = await bundle.text();
-    expect(() => runInNewContext(source, browser)).not.toThrow();
+    expect(() => {
+      runInNewContext(source, browser);
+    }).not.toThrow();
     expect(fetchConfig).not.toHaveBeenCalled();
     expect(document.head.append).not.toHaveBeenCalled();
-    expect(fields.get('subject').value).toBe('');
-    fields.get('subject').value = 'Private text';
-    fields.get('subject').dispatchEvent(new Event('change'));
+    expect(verificationChoice.hidden).toBe(false);
+    expect(subjectField.value).toBe('');
+    subjectField.value = 'Private text';
+    subjectField.dispatchEvent(new Event('change'));
     expect(drafts.get('undefined-store-subject')).toBe('Saved subject');
-    fields.get('subject').value = '';
+    subjectField.value = '';
     page.dataset.cookieChoices = 'drafts';
     document.dispatchEvent(new Event('cookiechoices'));
+    expect(verificationChoice.hidden).toBe(false);
     expect(fetchConfig).not.toHaveBeenCalled();
     expect(document.head.append).not.toHaveBeenCalled();
     page.dataset.cookieChoices = 'drafts verification';
     document.dispatchEvent(new Event('cookiechoices'));
+    expect(verificationChoice.hidden).toBe(true);
+    // Cached .verification-choice is queried once at init across repeated cookiechoices events.
+    expect(querySelectorCalls.get('.verification-choice')).toBe(1);
     await flush();
     expect(fetchConfig).toHaveBeenCalledTimes(1);
     expect(fetchConfig).toHaveBeenCalledWith('/contact-config.json', {
@@ -235,32 +456,42 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
     expect(observe).toHaveBeenCalledWith(page, {
       attributeFilter: ['data-theme'],
     });
-    browser.recaptchaOnLoad();
+    browser.recaptchaOnLoad?.();
 
-    const [, challenge] = grecaptcha.enterprise.render.mock.calls[0];
-    const submit = () => {
+    const firstRender = assertDefined(
+      grecaptcha.enterprise.render.mock.calls[0],
+      'render call',
+    );
+    const challenge = firstRender[1];
+    const submit = (): boolean => {
       const event = new Event('submit', { cancelable: true });
       form.dispatchEvent(event);
       return !event.defaultPrevented;
     };
-    const loadResult = (value) => {
-      const root = { dataset: {} };
+    const loadResult = (value?: string, height = 24.2) => {
+      const docRoot: {
+        dataset: { theme?: string };
+        lang?: string;
+        dir?: string;
+      } = { dataset: {} };
       frame.contentDocument = {
-        documentElement: root,
+        documentElement: docRoot,
         querySelector: () =>
           value === undefined ? null : (
             {
               dataset: { value },
-              parentElement: { getBoundingClientRect: () => ({ height: 24 }) },
+              parentElement: { getBoundingClientRect: () => ({ height }) },
               textContent: value === 'true' ? 'Merci !' : 'Erreur.',
             }
           ),
       };
       frame.dispatchEvent(new Event('load'));
-      return root;
+      return docRoot;
     };
 
-    const scriptUrl = new URL(script.src);
+    const scriptUrl = new URL(
+      assertDefined(script.src, 'recaptcha script src'),
+    );
     expect(scriptUrl.origin + scriptUrl.pathname).toBe(
       'https://www.google.com/recaptcha/enterprise.js',
     );
@@ -273,12 +504,10 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
     });
     expect(challenge).not.toHaveProperty('action');
     const readable = !['access', 'getItem'].includes(fault);
-    expect(fields.get('subject').value).toBe(readable ? 'Saved subject' : '');
-    expect(fields.get('message').value).toBe(readable ? 'Saved message' : '');
-    fields.get('subject').value = 'Draft edit';
-    expect(() =>
-      fields.get('subject').dispatchEvent(new Event('change')),
-    ).not.toThrow();
+    expect(subjectField.value).toBe(readable ? 'Saved subject' : '');
+    expect(messageField.value).toBe(readable ? 'Saved message' : '');
+    subjectField.value = 'Draft edit';
+    expect(() => subjectField.dispatchEvent(new Event('change'))).not.toThrow();
     expect(submit()).toBe(false);
     challenge.callback();
     challenge['expired-callback']();
@@ -291,8 +520,10 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
     expect(submit()).toBe(true);
     expect(submit()).toBe(false);
 
-    const failed = loadResult('false');
+    const failed = loadResult('false', 24.2);
     expect(frame.hidden).toBe(false);
+    expect(typeof frame.height).toBe('string');
+    expect(frame.height).toBe('25');
     expect(grecaptcha.enterprise.reset).toHaveBeenCalledWith(0);
     expect(submit()).toBe(false);
     expect(drafts.get('undefined-store-subject')).toBe(
@@ -319,8 +550,9 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
 
     challenge.callback();
     expect(submit()).toBe(true);
-    expect(() => loadResult('true')).not.toThrow();
+    expect(() => loadResult('true', 52)).not.toThrow();
     expect(frame.hidden).toBe(false);
+    expect(frame.height).toBe('52');
     expect(button.textContent).toBe('Soumis\u00a0!');
     expect(status.hidden).toBe(true);
     expect(drafts.size).toBe(['access', 'removeItem'].includes(fault) ? 2 : 0);
@@ -328,20 +560,17 @@ test.each(['available', 'access', 'getItem', 'setItem', 'removeItem'])(
   },
 );
 
-test.each([
+const fetchFailures: ReadonlyArray<readonly [string, () => MockFetchFn]> = [
   [
     'network error',
-    () =>
-      mock(async () => {
-        throw new TypeError('Failed to fetch');
-      }),
+    () => mock(() => Promise.reject(new TypeError('Failed to fetch'))),
   ],
   [
     'non-OK HTTP status',
     () => {
       const json = mock();
       return Object.assign(
-        mock(async () => ({ ok: false, status: 503, json })),
+        mock(() => Promise.resolve({ ok: false, status: 503, json })),
         { json },
       );
     },
@@ -349,43 +578,60 @@ test.each([
   [
     'invalid JSON',
     () =>
-      mock(async () => ({
-        ok: true,
-        json: async () => {
-          throw new SyntaxError('Unexpected token');
-        },
-      })),
+      mock(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.reject(new SyntaxError('Unexpected token')),
+        }),
+      ),
   ],
-  ['null JSON', () => mock(async () => ({ ok: true, json: async () => null }))],
+  [
+    'null JSON',
+    () =>
+      mock(() =>
+        Promise.resolve({ ok: true, json: () => Promise.resolve(null) }),
+      ),
+  ],
   [
     'missing site key',
-    () => mock(async () => ({ ok: true, json: async () => ({}) })),
+    () =>
+      mock(() =>
+        Promise.resolve({ ok: true, json: () => Promise.resolve({}) }),
+      ),
   ],
   [
     'non-string site key',
     () =>
-      mock(async () => ({
-        ok: true,
-        json: async () => ({ recaptchaSiteKey: 123 }),
-      })),
+      mock(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ recaptchaSiteKey: 123 }),
+        }),
+      ),
   ],
   [
     'empty site key',
     () =>
-      mock(async () => ({
-        ok: true,
-        json: async () => ({ recaptchaSiteKey: '' }),
-      })),
+      mock(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ recaptchaSiteKey: '' }),
+        }),
+      ),
   ],
   [
     'blank site key',
     () =>
-      mock(async () => ({
-        ok: true,
-        json: async () => ({ recaptchaSiteKey: '   ' }),
-      })),
+      mock(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ recaptchaSiteKey: '   ' }),
+        }),
+      ),
   ],
-])(
+];
+
+test.each(fetchFailures)(
   'surfaces the form error without loading reCAPTCHA on %s',
   async (_, makeFetch) => {
     const fetchConfig = makeFetch();
@@ -393,7 +639,9 @@ test.each([
       createContactHarness({ fetch: fetchConfig });
 
     const source = await bundle.text();
-    expect(() => runInNewContext(source, browser)).not.toThrow();
+    expect(() => {
+      runInNewContext(source, browser);
+    }).not.toThrow();
     expect(status.hidden).toBe(true);
 
     page.dataset.cookieChoices = 'verification';
@@ -414,9 +662,17 @@ test.each([
 );
 
 test('ignores an in-flight config fetch when verification is revoked', async () => {
-  const pending = Promise.withResolvers();
+  const pending = Promise.withResolvers<MockFetchResponse>();
   const fetchConfig = mock(() => pending.promise);
-  const { browser, document, grecaptcha, page, status } = createContactHarness({
+  const {
+    browser,
+    document,
+    grecaptcha,
+    page,
+    querySelectorCalls,
+    status,
+    verificationChoice,
+  } = createContactHarness({
     fetch: fetchConfig,
   });
 
@@ -425,12 +681,15 @@ test('ignores an in-flight config fetch when verification is revoked', async () 
   page.dataset.cookieChoices = 'verification';
   document.dispatchEvent(new Event('cookiechoices'));
   expect(fetchConfig).toHaveBeenCalledTimes(1);
+  expect(verificationChoice.hidden).toBe(true);
 
   page.dataset.cookieChoices = '';
   document.dispatchEvent(new Event('cookiechoices'));
+  expect(verificationChoice.hidden).toBe(false);
+  expect(querySelectorCalls.get('.verification-choice')).toBe(1);
   pending.resolve({
     ok: true,
-    json: async () => ({ recaptchaSiteKey: 'fake-public-key' }),
+    json: () => Promise.resolve({ recaptchaSiteKey: 'fake-public-key' }),
   });
   await flush();
 
@@ -441,9 +700,9 @@ test('ignores an in-flight config fetch when verification is revoked', async () 
 });
 
 test('ignores a superseded config fetch when verification is toggled while in flight', async () => {
-  const first = Promise.withResolvers();
-  const second = Promise.withResolvers();
-  const fetchConfig = mock()
+  const first = Promise.withResolvers<MockFetchResponse>();
+  const second = Promise.withResolvers<MockFetchResponse>();
+  const fetchConfig = mock(() => second.promise)
     .mockReturnValueOnce(first.promise)
     .mockReturnValueOnce(second.promise);
   const { browser, document, grecaptcha, page } = createContactHarness({
@@ -461,19 +720,19 @@ test('ignores a superseded config fetch when verification is toggled while in fl
 
   first.resolve({
     ok: true,
-    json: async () => ({ recaptchaSiteKey: 'stale-key' }),
+    json: () => Promise.resolve({ recaptchaSiteKey: 'stale-key' }),
   });
   await flush();
   expect(document.head.append).not.toHaveBeenCalled();
 
   second.resolve({
     ok: true,
-    json: async () => ({ recaptchaSiteKey: 'fresh-key' }),
+    json: () => Promise.resolve({ recaptchaSiteKey: 'fresh-key' }),
   });
   await flush();
   expect(document.head.append).toHaveBeenCalledTimes(1);
-  browser.recaptchaOnLoad();
-  expect(grecaptcha.enterprise.render.mock.calls[0][1].sitekey).toBe(
+  browser.recaptchaOnLoad?.();
+  expect(grecaptcha.enterprise.render.mock.calls[0]?.[1].sitekey).toBe(
     'fresh-key',
   );
 });
@@ -481,22 +740,30 @@ test('ignores a superseded config fetch when verification is toggled while in fl
 test('does not call grecaptcha.enterprise.reset when no widget was rendered', async () => {
   const { browser, document, form, frame, grecaptcha, page, status } =
     createContactHarness({
-      fetch: mock(async () => ({
-        ok: true,
-        json: async () => ({ recaptchaSiteKey: 'fake-public-key' }),
-      })),
+      fetch: mock(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ recaptchaSiteKey: 'fake-public-key' }),
+        }),
+      ),
     });
-  grecaptcha.enterprise.render = mock(() => undefined);
+  grecaptcha.enterprise.render = mock(
+    (_container: unknown, _params: RenderChallenge): number | undefined =>
+      undefined,
+  );
 
   const source = await bundle.text();
   runInNewContext(source, browser);
   page.dataset.cookieChoices = 'verification';
   document.dispatchEvent(new Event('cookiechoices'));
   await flush();
-  browser.recaptchaOnLoad();
+  browser.recaptchaOnLoad?.();
 
-  const [, challenge] = grecaptcha.enterprise.render.mock.calls[0];
-  challenge.callback();
+  const firstRender = assertDefined(
+    grecaptcha.enterprise.render.mock.calls[0],
+    'render call',
+  );
+  firstRender[1].callback();
   form.dispatchEvent(new Event('submit', { cancelable: true }));
   frame.contentDocument = null;
   frame.dispatchEvent(new Event('load'));
@@ -505,7 +772,7 @@ test('does not call grecaptcha.enterprise.reset when no widget was rendered', as
   expect(grecaptcha.enterprise.reset).not.toHaveBeenCalled();
 });
 
-test('syncs ARIA validity, strips indented error icons, announces iframe feedback, and retains focus on submit', async () => {
+test('syncs ARIA validity, short-circuits linkError, guards input aria-invalid, announces iframe feedback, and formats string height', async () => {
   const email = makeControl('email', {
     labelText: 'E-mail *',
     errorId: 'contact-email-error',
@@ -519,12 +786,12 @@ test('syncs ARIA validity, strips indented error icons, announces iframe feedbac
     labelText: 'Message *',
     errorId: 'contact-message-error',
   });
-  const makeErrorNode = (text) => ({
+  const makeErrorNode = (text: string): MockErrorNode => ({
     textContent: `\n              !\n              ${text}\n            `,
     querySelector: (selector) =>
       selector === '.field-error-text' ? { textContent: text } : null,
   });
-  const errorNodes = new Map([
+  const errorNodes = new Map<string, MockErrorNode>([
     [
       'contact-email-error',
       makeErrorNode('Enter an email address in the format you@example.com.'),
@@ -532,24 +799,36 @@ test('syncs ARIA validity, strips indented error icons, announces iframe feedbac
     ['contact-subject-error', makeErrorNode('Please enter a subject.')],
     ['contact-message-error', makeErrorNode('Please enter your message.')],
   ]);
-  const timers = [];
+  const timers: MockTimer[] = [];
   const { announcer, browser, button, document, form, frame, page, status } =
     createContactHarness({
       controls: [email, subject, message],
       errorNodes,
-      fetch: mock(async () => ({
-        ok: true,
-        json: async () => ({ recaptchaSiteKey: 'fake-key' }),
-      })),
+      fetch: mock(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ recaptchaSiteKey: 'fake-key' }),
+        }),
+      ),
       timers,
     });
 
   const source = await bundle.text();
   runInNewContext(source, browser);
 
+  // linkError short-circuits when aria-describedby is already unchanged at init.
   expect(email.getAttribute('aria-invalid')).toBe('false');
   expect(email.getAttribute('aria-describedby')).toBe('email-hint');
+  expect(email.getDescribedByWrites()).toBe(0);
   expect(subject.getAttribute('aria-describedby')).toBeNull();
+  expect(subject.getDescribedByWrites()).toBe(0);
+
+  // Input events on targets without aria-invalid skip syncAria without calling matches().
+  const uninitialized = makeControl('note', { errorId: 'contact-note-error' });
+  uninitialized.setUserInvalid(true);
+  form.dispatchEvent({ type: 'input', target: uninitialized });
+  expect(uninitialized.getMatchesCalls()).toBe(0);
+  expect(uninitialized.getAttribute('aria-invalid')).toBeNull();
 
   // Indented DOM with decorative `!` announces exact clean message once.
   email.setUserInvalid(true);
@@ -558,29 +837,36 @@ test('syncs ARIA validity, strips indented error icons, announces iframe feedbac
   expect(email.getAttribute('aria-describedby')).toBe(
     'email-hint contact-email-error',
   );
+  expect(email.getDescribedByWrites()).toBe(1);
   expect(timers).toHaveLength(1);
-  timers[0].fn();
+  timers[0]?.fn();
   expect(announcer.textContent).toBe(
     'E-mail: Enter an email address in the format you@example.com.',
   );
 
-  // Deduplicates repeated blur announcements for the same invalid field.
+  // Deduplicates repeated blur announcements and skips redundant aria-describedby writes.
   form.dispatchEvent({ type: 'blur', target: email });
   expect(timers).toHaveLength(1);
+  expect(email.getDescribedByWrites()).toBe(1);
 
-  // Fixing on input clears error ID while preserving pre-existing describedby.
+  // Fixing on input (when aria-invalid is present) clears error ID while preserving describedby.
   email.setUserInvalid(false);
   form.dispatchEvent({ type: 'input', target: email });
   expect(email.getAttribute('aria-invalid')).toBe('false');
   expect(email.getAttribute('aria-describedby')).toBe('email-hint');
+  expect(email.getDescribedByWrites()).toBe(2);
   expect(announcer.textContent).toBe('');
+
+  // Subsequent valid input short-circuits linkError with no extra writes.
+  form.dispatchEvent({ type: 'input', target: email });
+  expect(email.getDescribedByWrites()).toBe(2);
 
   // `change` event also syncs and announces cleanly (including text fallback).
   subject.setUserInvalid(true);
   form.dispatchEvent({ type: 'change', target: subject });
   expect(subject.getAttribute('aria-invalid')).toBe('true');
   expect(timers).toHaveLength(2);
-  timers[1].fn();
+  timers[1]?.fn();
   expect(announcer.textContent).toBe('Subject: Please enter a subject.');
 
   // `invalid` event syncs ARIA without queuing a duplicate announcement.
@@ -596,19 +882,22 @@ test('syncs ARIA validity, strips indented error icons, announces iframe feedbac
   page.dataset.cookieChoices = 'verification';
   document.dispatchEvent(new Event('cookiechoices'));
   await flush();
-  browser.recaptchaOnLoad();
-  const [, challenge] = browser.grecaptcha.enterprise.render.mock.calls[0];
+  browser.recaptchaOnLoad?.();
+  const challenge = assertDefined(
+    browser.grecaptcha.enterprise.render.mock.calls[0]?.[1],
+    'render challenge',
+  );
 
   challenge.callback();
   form.dispatchEvent(new Event('submit', { cancelable: true }));
   expect(form.getAttribute('aria-busy')).toBe('true');
 
-  // Server validation list inside iframe announces text and moves focus to iframe.
+  // Server validation list inside iframe announces text, formats height as string, and focuses iframe.
   frame.contentDocument = {
     documentElement: { dataset: {} },
     querySelector: () => ({
       dataset: { value: 'false' },
-      parentElement: { getBoundingClientRect: () => ({ height: 96 }) },
+      parentElement: { getBoundingClientRect: () => ({ height: 95.3 }) },
       querySelectorAll: () => [
         { textContent: 'Please enter a valid email.' },
         { textContent: 'Please enter a valid message.' },
@@ -618,12 +907,27 @@ test('syncs ARIA validity, strips indented error icons, announces iframe feedbac
   };
   frame.dispatchEvent(new Event('load'));
   expect(form.getAttribute('aria-busy')).toBeNull();
+  expect(frame.height).toBe('96');
   expect(frame.tabIndex).toBe(-1);
   expect(frame.focus).toHaveBeenCalledTimes(1);
-  timers.at(-1).fn();
+  timers.at(-1)?.fn();
   expect(announcer.textContent).toBe(
     'Please enter a valid email. Please enter a valid message.',
   );
+
+  // Missing parentElement in iframe feedback does not throw when sizing result.height.
+  challenge.callback();
+  form.dispatchEvent(new Event('submit', { cancelable: true }));
+  frame.contentDocument = {
+    documentElement: { dataset: {} },
+    querySelector: () => ({
+      dataset: { value: 'false' },
+      parentElement: null,
+      querySelectorAll: () => [],
+      textContent: 'Retry.',
+    }),
+  };
+  expect(() => frame.dispatchEvent(new Event('load'))).not.toThrow();
 
   // Missing iframe feedback focuses status alert and defers live announcement.
   challenge.callback();
@@ -635,7 +939,7 @@ test('syncs ARIA validity, strips indented error icons, announces iframe feedbac
   expect(status.tabIndex).toBe(-1);
   expect(status.focus).toHaveBeenCalledTimes(1);
   expect(announcer.textContent).toBe('');
-  timers.at(-1).fn();
+  timers.at(-1)?.fn();
   expect(announcer.textContent).toBe('Try again.');
 
   // Successful submit announces confirmation, retains focus, and marks submitted.
@@ -651,15 +955,16 @@ test('syncs ARIA validity, strips indented error icons, announces iframe feedbac
     }),
   };
   frame.dispatchEvent(new Event('load'));
+  expect(frame.height).toBe('52');
   expect(button.dataset.submitted).toBe('true');
-  expect(frame.focus).toHaveBeenCalledTimes(2);
-  timers.at(-1).fn();
+  expect(frame.focus).toHaveBeenCalledTimes(3);
+  timers.at(-1)?.fn();
   expect(announcer.textContent).toBe('Thank you!');
 
   // Non-focused verification config failure also announces via the live region.
-  const verifyTimers = [];
+  const verifyTimers: MockTimer[] = [];
   const failedConfig = createContactHarness({
-    fetch: mock(async () => ({ ok: false, status: 503 })),
+    fetch: mock(() => Promise.resolve({ ok: false, status: 503 })),
     timers: verifyTimers,
   });
   runInNewContext(source, failedConfig.browser);
@@ -668,7 +973,7 @@ test('syncs ARIA validity, strips indented error icons, announces iframe feedbac
   await flush();
   expect(failedConfig.status.hidden).toBe(false);
   expect(verifyTimers.length).toBeGreaterThan(0);
-  verifyTimers.at(-1).fn();
+  verifyTimers.at(-1)?.fn();
   expect(failedConfig.announcer.textContent).toBe('Try again.');
 });
 
@@ -698,16 +1003,16 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
     const outDir = join(work, 'site');
     await bundleSite(join(root, 'core/public_html'), outDir);
 
-    const manifest = await Bun.file(
+    const manifest = (await Bun.file(
       join(outDir, 'bun/public_html.manifest.json'),
-    ).json();
-    const cls = (name) => manifest.css.classes[name];
+    ).json()) as ContactManifest;
+    const cls = (name: string): string => manifest.css.classes[name] ?? '';
+    const contactCssPath = assertDefined(
+      manifest.assets['/assets/styles/components/contact.css'],
+      'contact.css asset',
+    );
     const builtContactCss = await Bun.file(
-      join(
-        outDir,
-        'public_html',
-        manifest.assets['/assets/styles/components/contact.css'],
-      ),
+      join(outDir, 'public_html', contactCssPath),
     ).text();
     const forcedColorsStart = builtContactCss.lastIndexOf(
       '@media (forced-colors:active)',
@@ -731,8 +1036,12 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
       `#contact-form>.${cls('contact-actions')} .${cls('verification-choice')}:not([hidden])>a:focus-visible`,
     );
 
+    const mainCssPath = assertDefined(
+      manifest.assets['/assets/styles/main.css'],
+      'main.css asset',
+    );
     const mainCss = await Bun.file(
-      join(outDir, 'public_html', manifest.assets['/assets/styles/main.css']),
+      join(outDir, 'public_html', mainCssPath),
     ).text();
     expect(mainCss).not.toContain('.contact-card');
     expect(mainCss).not.toContain(`.${cls('contact-card')}{`);
@@ -756,9 +1065,15 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
       ).text();
       expect(html.match(/rel="stylesheet"/g), lang).toHaveLength(2);
 
-      let mainClass = null;
-      let formClass = null;
-      let formLabelledBy = null;
+      const inspected: {
+        mainClass: string | null;
+        formClass: string | null;
+        formLabelledBy: string | null;
+      } = {
+        mainClass: null,
+        formClass: null,
+        formLabelledBy: null,
+      };
       let hasFieldset = false;
       let hasAnnouncer = false;
       let hasFormSubtitle = false;
@@ -769,20 +1084,30 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
       let hasSubmitInActions = false;
       let telErrorText = '';
       let inTelError = false;
-      const labels = new Map();
-      const controls = new Map();
-      const errors = new Set();
+      const labels = new Map<string, boolean>();
+      const controls = new Map<
+        string,
+        {
+          id: string | null;
+          error: string | null;
+          autocomplete: string | null;
+          inputmode: string | null;
+          enterkeyhint: string | null;
+          pattern: string | null;
+        }
+      >();
+      const errors = new Set<string>();
 
-      new globalThis.HTMLRewriter()
+      new HTMLRewriter()
         .on('main', {
           element(el) {
-            mainClass = el.getAttribute('class');
+            inspected.mainClass = el.getAttribute('class');
           },
         })
         .on('form#contact-form', {
           element(el) {
-            formClass = el.getAttribute('class');
-            formLabelledBy = el.getAttribute('aria-labelledby');
+            inspected.formClass = el.getAttribute('class');
+            inspected.formLabelledBy = el.getAttribute('aria-labelledby');
           },
         })
         .on(`form#contact-form .${cls('contact-subtitle')}`, {
@@ -839,12 +1164,15 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
         })
         .on('form#contact-form label[for]', {
           element(el) {
-            labels.set(el.getAttribute('for'), true);
+            const forAttr = el.getAttribute('for');
+            if (forAttr) labels.set(forAttr, true);
           },
         })
         .on('form#contact-form input[id], form#contact-form textarea[id]', {
           element(el) {
-            controls.set(el.getAttribute('name'), {
+            const name = el.getAttribute('name');
+            if (!name) return;
+            controls.set(name, {
               id: el.getAttribute('id'),
               error: el.getAttribute('data-error'),
               autocomplete: el.getAttribute('autocomplete'),
@@ -856,8 +1184,9 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
         })
         .on(`form#contact-form .${cls('field-error')}[id]`, {
           element(el) {
-            errors.add(el.getAttribute('id'));
-            if (el.getAttribute('id') === 'contact-tel-error') {
+            const id = el.getAttribute('id');
+            if (id) errors.add(id);
+            if (id === 'contact-tel-error') {
               inTelError = true;
               el.onEndTag(() => {
                 inTelError = false;
@@ -870,9 +1199,11 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
         })
         .transform(html);
 
-      expect(mainClass, lang).toBe(`${cls('titled')} ${cls('contact-page')}`);
-      expect(formClass, lang).toBe(cls('contact-card'));
-      expect(formLabelledBy, lang).toBe('contact-form-title');
+      expect(inspected.mainClass, lang).toBe(
+        `${cls('titled')} ${cls('contact-page')}`,
+      );
+      expect(inspected.formClass, lang).toBe(cls('contact-card'));
+      expect(inspected.formLabelledBy, lang).toBe('contact-form-title');
       expect(hasFormSubtitle, `${lang} omits required subtitle`).toBe(false);
       expect(html, lang).not.toContain('Fields marked');
       expect(html, lang).not.toContain('Les champs marqués');
@@ -893,17 +1224,24 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
       expect(hasFieldset, lang).toBe(false);
       expect(hasAnnouncer, lang).toBe(true);
       for (const name of ['name', 'email', 'tel', 'subject', 'message']) {
-        const ctrl = controls.get(name);
-        expect(ctrl, `${lang} ${name}`).toBeDefined();
-        expect(labels.has(ctrl.id), `${lang} label for ${name}`).toBe(true);
-        expect(errors.has(ctrl.error), `${lang} error for ${name}`).toBe(true);
+        const ctrl = assertDefined(controls.get(name), `${lang} ${name}`);
+        expect(labels.has(ctrl.id ?? ''), `${lang} label for ${name}`).toBe(
+          true,
+        );
+        expect(errors.has(ctrl.error ?? ''), `${lang} error for ${name}`).toBe(
+          true,
+        );
       }
-      expect(controls.get('email').inputmode, lang).toBe('email');
-      expect(controls.get('email').autocomplete, lang).toBe('email');
-      expect(controls.get('tel').inputmode, lang).toBe('tel');
-      expect(controls.get('name').enterkeyhint, lang).toBe('next');
+      expect(controls.get('email')?.inputmode, lang).toBe('email');
+      expect(controls.get('email')?.autocomplete, lang).toBe('email');
+      expect(controls.get('tel')?.inputmode, lang).toBe('tel');
+      expect(controls.get('name')?.enterkeyhint, lang).toBe('next');
 
-      const telRe = new RegExp(`^(?:${controls.get('tel').pattern})$`, 'v');
+      const telPattern = assertDefined(
+        controls.get('tel')?.pattern,
+        `${lang} tel pattern`,
+      );
+      const telRe = new RegExp(`^(?:${telPattern})$`, 'v');
       expect(telRe.test(''), `${lang} empty tel`).toBe(true);
       expect(telRe.test('+1 (514) 555.0199'), `${lang} valid tel`).toBe(true);
       expect(telRe.test('555-CALL'), `${lang} alpha tel`).toBe(false);
@@ -943,8 +1281,9 @@ test('contact and cookie stylesheets preserve behavioral CSS invariants without 
     /@media\s*\(pointer:\s*coarse\)\s*\{([\s\S]*?\n\})/,
   );
   expect(coarseBlock).not.toBeNull();
-  expect(coarseBlock[1]).not.toContain('textarea');
-  expect(coarseBlock[1]).toMatch(/\.field\s*>\s*input/);
+  const coarseBody = coarseBlock?.[1] ?? '';
+  expect(coarseBody).not.toContain('textarea');
+  expect(coarseBody).toMatch(/\.field\s*>\s*input/);
   const validIdx = contactCss.indexOf('&:user-valid');
   const focusIdx = contactCss.indexOf('&:focus-visible');
   const invalidIdx = contactCss.indexOf('&:user-invalid');
@@ -965,7 +1304,7 @@ test('contact and cookie stylesheets preserve behavioral CSS invariants without 
   for (const [name, css] of [
     ['_contact-card.css', cardCss],
     ['contact.css', contactCss],
-  ]) {
+  ] as const) {
     expect(css, `${name} avoids inflating dark-mode specificity`).not.toMatch(
       /(?<!:where\()html\[data-theme='dark'\]\s*&/,
     );

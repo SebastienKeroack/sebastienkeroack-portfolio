@@ -2,11 +2,29 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const root = resolve(import.meta.dir, '../../..');
-const read = (path) => readFileSync(join(root, path), 'utf8');
+interface ComposeConfig {
+  services: {
+    backend: {
+      build: { target: string };
+      env_file?: Array<{ path: string; required: boolean }>;
+      environment: Record<string, string>;
+    };
+    frontend: {
+      build: {
+        target: string;
+        args: Record<string, string>;
+      };
+      env_file?: unknown;
+      environment?: unknown;
+    };
+  };
+}
 
-function parseExportSchema(text) {
-  const entries = new Map();
+const root = resolve(import.meta.dir, '../../..');
+const read = (path: string): string => readFileSync(join(root, path), 'utf8');
+
+function parseExportSchema(text: string): Map<string, string> {
+  const entries = new Map<string, string>();
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
@@ -15,6 +33,9 @@ function parseExportSchema(text) {
       match,
       `expected export KEY='value' line, got: ${line}`,
     ).not.toBeNull();
+    if (!match?.[1] || match[2] === undefined) {
+      throw new Error(`Invalid export line: ${line}`);
+    }
     entries.set(match[1], match[2]);
   }
   return entries;
@@ -57,7 +78,9 @@ describe.skipIf(!existsSync(join(root, '.git')))(
     });
 
     test('ci/docker-compose.yaml wires ../.secret only to backend and never frontend', () => {
-      const compose = Bun.YAML.parse(read('ci/docker-compose.yaml'));
+      const compose = Bun.YAML.parse(
+        read('ci/docker-compose.yaml'),
+      ) as ComposeConfig;
       const { backend, frontend } = compose.services;
 
       expect(backend.build.target).toBe('runtime-backend');

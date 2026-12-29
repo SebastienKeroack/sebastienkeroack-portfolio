@@ -2,6 +2,10 @@ import { expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
+interface BuildManifest {
+  version: string;
+}
+
 test('records the release and source revision without rewriting the inputs', async () => {
   const project = resolve(import.meta.dir, '../../..');
   const scratch = join(project, '.cache', 'bundle-tests');
@@ -11,13 +15,13 @@ test('records the release and source revision without rewriting the inputs', asy
   const release = 'v2.3.4-rc.1\n';
   const packagePath = join(root, 'package.json');
   const metadata = '{"private":true}\n';
-  const env = {
-    PATH: process.env.PATH,
+  const env: Record<string, string | undefined> = {
+    PATH: process.env['PATH'],
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
   };
 
-  function git(...args) {
+  function git(...args: string[]): string {
     const { exitCode, stdout, stderr } = Bun.spawnSync(['git', ...args], {
       cwd: root,
       env,
@@ -26,9 +30,9 @@ test('records the release and source revision without rewriting the inputs', asy
     return stdout.toString().trim();
   }
 
-  async function build(expected, revision = '') {
+  async function build(expected: string, revision = ''): Promise<void> {
     const { exitCode, stdout, stderr } = Bun.spawnSync(
-      [process.execPath, join(root, 'core/bun/src/build.mjs')],
+      [process.execPath, join(root, 'core/bun/src/build.ts')],
       { cwd: scratch, env: { ...env, PROJECT_GIT_OID: revision } },
     );
     expect(exitCode, stderr.toString()).toBe(0);
@@ -36,7 +40,8 @@ test('records the release and source revision without rewriting the inputs', asy
       join(root, 'build/bun/public_html.manifest.json'),
     );
     expect(await manifest.exists(), stdout.toString()).toBe(true);
-    expect((await manifest.json()).version).toBe(expected);
+    const parsed = (await manifest.json()) as BuildManifest;
+    expect(parsed.version).toBe(expected);
     expect(stdout.toString()).toContain(expected);
     const builtPage = await Bun.file(
       join(root, 'build/public_html/index.html'),
@@ -64,10 +69,10 @@ test('records the release and source revision without rewriting the inputs', asy
 
   try {
     for (const source of [
-      'core/bun/src/build.mjs',
-      'core/bun/src/internal/bundle.mjs',
-      'core/bun/src/internal/obfuscate-css.mjs',
-      'core/bun/src/internal/version.mjs',
+      'core/bun/src/build.ts',
+      'core/bun/src/internal/bundle.ts',
+      'core/bun/src/internal/obfuscate-css.ts',
+      'core/bun/src/internal/version.ts',
     ]) {
       await Bun.write(join(root, source), Bun.file(join(project, source)));
     }
@@ -105,7 +110,7 @@ test('records the release and source revision without rewriting the inputs', asy
     await build(`2.3.4-rc.1+${oid}.dirty`);
 
     const customDefault = Bun.spawnSync(
-      [process.execPath, join(root, 'core/bun/src/build.mjs'), 'build/custom'],
+      [process.execPath, join(root, 'core/bun/src/build.ts'), 'build/custom'],
       { cwd: scratch, env },
     );
     expect(customDefault.exitCode, customDefault.stderr.toString()).toBe(0);
@@ -134,7 +139,7 @@ test('records the release and source revision without rewriting the inputs', asy
     ).toBe('{"recaptchaSiteKey":""}\n');
 
     const customConfigured = Bun.spawnSync(
-      [process.execPath, join(root, 'core/bun/src/build.mjs'), 'build/custom'],
+      [process.execPath, join(root, 'core/bun/src/build.ts'), 'build/custom'],
       {
         cwd: scratch,
         env: { ...env, RECAPTCHA_SITE_KEY: 'fixture-env-key' },

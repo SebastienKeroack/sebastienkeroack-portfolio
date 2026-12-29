@@ -2,7 +2,48 @@ import { expect, mock, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { bundle } from '../src/internal/bundle.mjs';
+import { bundle } from '../src/internal/bundle.ts';
+
+interface MockOption {
+  value: string;
+  checked?: boolean;
+  focus: ReturnType<typeof mock>;
+}
+
+interface MockHeadNode {
+  dataset: Record<string, string | undefined>;
+  fetchPriority?: string;
+  type?: string;
+  src?: string;
+  httpEquiv?: string;
+  content?: string;
+}
+
+interface MockFocusable {
+  tabIndex?: number;
+  focus: ReturnType<typeof mock>;
+}
+
+interface MockOpener extends EventTarget, MockFocusable {
+  closest: (selector: string) => unknown;
+}
+
+interface VisitOptions {
+  data?: Map<string, string>;
+  optionValues?: readonly string[];
+  hostname?: string;
+  writable?: boolean;
+  onPolicy?: boolean;
+  hasMain?: boolean;
+  hasOpener?: boolean;
+  openerHidden?: boolean;
+}
+
+interface PolicyManifest {
+  css: {
+    classes: Record<string, string>;
+  };
+}
 
 const root = resolve(import.meta.dir, '../../..');
 const scratch = join(root, '.cache', 'cookie-choices-tests');
@@ -12,66 +53,98 @@ const {
   entrypoints: [
     resolve(
       import.meta.dir,
-      '../../public_html/assets/scripts/footer/cookie-choices.mjs',
+      '../../public_html/assets/scripts/footer/cookie-choices.ts',
     ),
   ],
   format: 'iife',
 });
+if (!bundleOutput) throw new Error('Expected cookie-choices bundle output');
 const source = await bundleOutput.text();
 const key = 'privacy-choices-v1';
 const now = Date.UTC(2026, 11, 10);
 
 function visit({
-  data = new Map(),
+  data = new Map<string, string>(),
   optionValues = ['verification', 'drafts', 'metrics'],
   hostname = 'sebastienkeroack.com',
   writable = true,
   onPolicy = true,
-} = {}) {
-  const values = optionValues.map((value) => ({ value }));
-  const output = {};
-  const details = {};
+  hasMain = false,
+  hasOpener = false,
+  openerHidden = false,
+}: VisitOptions = {}) {
+  const values: MockOption[] = optionValues.map((value) => ({
+    value,
+    focus: mock(),
+  }));
+  const output: { textContent?: string } = {};
+  const details: { hidden?: boolean; open?: boolean } = {};
+  const main: MockFocusable | null = hasMain ? { focus: mock() } : null;
+  const recaptcha: MockFocusable = { focus: mock() };
+  const opener: MockOpener | null =
+    hasOpener ?
+      Object.assign(new EventTarget(), {
+        focus: mock(),
+        closest: (selector: string) =>
+          selector === '[hidden]' && openerHidden ? {} : null,
+      })
+    : null;
   const form = Object.assign(new EventTarget(), {
     dataset: { saved: 'Saved', temporary: 'This page only' },
+    hidden: false,
     append() {},
-    querySelector: (selector) => ({ details, output })[selector],
+    querySelector: (selector: string) => {
+      if (selector === 'details') return details;
+      if (selector === 'output') return output;
+      if (selector === 'input') return values[0] ?? null;
+      return null;
+    },
     querySelectorAll: () => values,
   });
   const settings = onPolicy ? { append() {} } : null;
-  const nodes = [];
-  const rootEl = { dataset: {} };
+  const nodes: MockHeadNode[] = [];
+  const rootEl: { dataset: { cookieChoices?: string } } = { dataset: {} };
   const document = Object.assign(new EventTarget(), {
     documentElement: rootEl,
-    head: { append: (node) => nodes.push(node) },
-    getElementById: (id) =>
-      ({
-        'cookie-choices': form,
-        'cookie-settings': settings,
-        'cookie-status': output,
-      })[id],
-    querySelectorAll: () => nodes.filter((node) => node.dataset.service),
-    querySelector: (selector) =>
-      selector.includes('metrics') ?
-        nodes.find((node) => node.dataset.service === 'metrics')
-      : null,
-    createElement: () => ({ dataset: {} }),
+    head: { append: (node: MockHeadNode) => nodes.push(node) },
+    getElementById: (id: string) => {
+      if (id === 'cookie-choices') return form;
+      if (id === 'cookie-settings') return settings;
+      if (id === 'cookie-status') return output;
+      return null;
+    },
+    querySelectorAll: () => nodes.filter((node) => node.dataset['service']),
+    querySelector: (selector: string) => {
+      if (selector.includes('metrics')) {
+        return (
+          nodes.find((node) => node.dataset['service'] === 'metrics') ?? null
+        );
+      }
+      if (selector === 'main') return main;
+      if (selector === '.g-recaptcha') return recaptcha;
+      if (selector === '[data-cookie-settings]') return opener;
+      return null;
+    },
+    createElement: (): MockHeadNode => ({ dataset: {} }),
   });
   const location = {
     hostname,
     reload: mock(),
   };
-  const window = new EventTarget();
+  const win = new EventTarget();
   const localStorage = {
-    getItem: (name) => data.get(name) ?? null,
-    setItem(name, value) {
+    getItem: (name: string) => data.get(name) ?? null,
+    setItem(name: string, value: string) {
       if (!writable) throw new Error('Storage blocked');
       data.set(name, value);
     },
-    removeItem: (name) => data.delete(name),
+    removeItem: (name: string) => {
+      data.delete(name);
+    },
   };
   runInNewContext(source, {
     document,
-    window,
+    window: win,
     location,
     localStorage,
     Event,
@@ -79,7 +152,7 @@ function visit({
     setTimeout() {},
     clearTimeout() {},
   });
-  function choose(value) {
+  function choose(value: string): void {
     form.dispatchEvent(
       Object.assign(new Event('submit', { cancelable: true }), {
         submitter: { value },
@@ -92,10 +165,13 @@ function visit({
     values,
     output,
     details,
+    main,
+    opener,
+    recaptcha,
     root: rootEl,
     nodes,
     location,
-    window,
+    window: win,
     choose,
   };
 }
@@ -104,7 +180,7 @@ test.each([
   ['sebastienkeroack.com', ['verification', 'drafts', 'metrics']],
   ['dev.sebastienkeroack.com', ['verification', 'drafts', 'metrics']],
   ['localhost', ['verification', 'drafts', 'metrics']],
-])(
+] as const)(
   'choices allow verification, drafts, and metrics across all hosts (%s)',
   (hostname, expected) => {
     const site = visit({ hostname });
@@ -113,12 +189,18 @@ test.each([
     expect(site.nodes).toHaveLength(0);
     expect(site.data.size).toBe(0);
     site.choose('allow');
-    expect(JSON.parse(site.data.get(key))).toEqual({
-      allowed: expected,
+    const saved = site.data.get(key);
+    expect(saved).toBeDefined();
+    expect(JSON.parse(saved ?? '')).toEqual({
+      allowed: [...expected],
       until: now + 180 * 86400000,
     });
-    expect(site.nodes.map((node) => node.dataset.service)).toEqual(['metrics']);
-    expect(site.nodes[0].src).toBe(
+    expect(site.nodes.map((node) => node.dataset['service'])).toEqual([
+      'metrics',
+    ]);
+    expect(site.nodes[0]?.type).toBe('module');
+    expect(site.nodes[0]?.fetchPriority).toBe('low');
+    expect(site.nodes[0]?.src).toBe(
       'https://static.cloudflareinsights.com/beacon.min.js?token=ee291904195847cbb863fe92d6c2fbdb',
     );
   },
@@ -126,7 +208,9 @@ test.each([
 
 test('granular choices survive navigation, and withdrawal clears drafts and stops an active service', () => {
   const site = visit();
-  site.values.find((input) => input.value === 'drafts').checked = true;
+  const draftsOption = site.values.find((input) => input.value === 'drafts');
+  if (!draftsOption) throw new Error('Missing drafts option');
+  draftsOption.checked = true;
   site.choose('save');
   expect(site.root.dataset.cookieChoices).toBe('drafts');
   expect(site.nodes).toHaveLength(0);
@@ -139,17 +223,17 @@ test('granular choices survive navigation, and withdrawal clears drafts and stop
   next.window.dispatchEvent(Object.assign(new Event('storage'), { key }));
   expect(next.root.dataset.cookieChoices).toBe('');
   expect(next.data.size).toBe(1);
-  expect(JSON.parse(next.data.get(key))).toEqual({
+  expect(JSON.parse(next.data.get(key) ?? '')).toEqual({
     allowed: [],
     until: now + 180 * 86400000,
   });
-  expect(next.nodes.at(-1).httpEquiv).toBe('Content-Security-Policy');
+  expect(next.nodes.at(-1)?.httpEquiv).toBe('Content-Security-Policy');
   expect(next.location.reload).toHaveBeenCalledTimes(1);
   expect(visit({ data: next.data, onPolicy: false }).form.hidden).toBe(true);
 });
 
-test('an expired or malformed choice cannot start providers', () => {
-  const old = new Map([
+test('an expired or malformed choice (including non-string allowed entries) cannot start providers', () => {
+  const old = new Map<string, string>([
     [key, JSON.stringify({ allowed: ['metrics', 'drafts'], until: now - 1 })],
     ['undefined-store-message', 'expired'],
   ]);
@@ -161,11 +245,85 @@ test('an expired or malformed choice cannot start providers', () => {
     'bad json',
     '{}',
     JSON.stringify({ allowed: ['verification metrics'], until: now + 3000 }),
+    JSON.stringify({ allowed: ['metrics', 42], until: now + 3000 }),
+    JSON.stringify({ allowed: [null], until: now + 3000 }),
+    JSON.stringify({ allowed: ['metrics', {}], until: now + 3000 }),
   ]) {
-    const site = visit({ data: new Map([[key, saved]]) });
-    expect(site.root.dataset.cookieChoices).toBe('');
-    expect(site.nodes).toHaveLength(0);
+    const site = visit({ data: new Map([[key, saved]]), onPolicy: false });
+    expect(site.root.dataset.cookieChoices, saved).toBe('');
+    expect(site.nodes, saved).toHaveLength(0);
   }
+});
+
+test('guards focus management when main is absent, focuses main when present, and restores opener focus', () => {
+  const withoutMain = visit({ onPolicy: false, hasMain: false });
+  expect(() => withoutMain.choose('deny')).not.toThrow();
+  expect(withoutMain.form.hidden).toBe(true);
+
+  const withMain = visit({ onPolicy: false, hasMain: true });
+  withMain.choose('deny');
+  expect(withMain.form.hidden).toBe(true);
+  expect(withMain.main?.tabIndex).toBe(-1);
+  expect(withMain.main?.focus).toHaveBeenCalledWith({ preventScroll: true });
+
+  const withOpener = visit({
+    onPolicy: false,
+    hasMain: true,
+    hasOpener: true,
+  });
+  withOpener.choose('deny');
+  withOpener.opener?.dispatchEvent(new Event('click', { cancelable: true }));
+  expect(withOpener.form.hidden).toBe(false);
+  expect(withOpener.details.open).toBe(true);
+  expect(withOpener.values[0]?.focus).toHaveBeenCalledTimes(1);
+  withOpener.choose('deny');
+  expect(withOpener.opener?.focus).toHaveBeenCalledWith({
+    preventScroll: false,
+  });
+
+  const hiddenOpener = visit({
+    onPolicy: false,
+    hasOpener: true,
+    openerHidden: true,
+  });
+  hiddenOpener.opener?.dispatchEvent(new Event('click', { cancelable: true }));
+  hiddenOpener.choose('allow');
+  expect(hiddenOpener.recaptcha.tabIndex).toBe(-1);
+  expect(hiddenOpener.recaptcha.focus).toHaveBeenCalledWith({
+    preventScroll: false,
+  });
+
+  const noInputs = visit({
+    optionValues: [],
+    onPolicy: false,
+    hasOpener: true,
+  });
+  expect(() =>
+    noInputs.opener?.dispatchEvent(new Event('click', { cancelable: true })),
+  ).not.toThrow();
+});
+
+test('refreshes choices on persisted pageshow and clears drafts on storage clear', () => {
+  const site = visit({ onPolicy: false });
+  site.data.set(
+    key,
+    JSON.stringify({ allowed: ['drafts'], until: now + 3000 }),
+  );
+  site.window.dispatchEvent(
+    Object.assign(new Event('pageshow'), { persisted: false }),
+  );
+  expect(site.root.dataset.cookieChoices).toBe('');
+
+  site.window.dispatchEvent(
+    Object.assign(new Event('pageshow'), { persisted: true }),
+  );
+  expect(site.root.dataset.cookieChoices).toBe('drafts');
+
+  site.data.set('undefined-store-subject', 'draft');
+  site.data.delete(key);
+  site.window.dispatchEvent(Object.assign(new Event('storage'), { key: null }));
+  expect(site.root.dataset.cookieChoices).toBe('');
+  expect(site.data.has('undefined-store-subject')).toBe(false);
 });
 
 test('a blocked write applies a choice only to the current page', () => {
@@ -183,7 +341,7 @@ test('a single optional service needs only the two first-visit actions', () => {
   expect(site.details.hidden).toBe(true);
 });
 
-function extractNotice(html) {
+function extractNotice(html: string) {
   let inForm = false;
   let inDisclosure = false;
   let inSummary = false;
@@ -192,10 +350,10 @@ function extractNotice(html) {
   let hasHiddenChild = false;
   let disclosure = '';
   let summary = '';
-  const links = [];
-  const options = [];
+  const links: Array<{ href: string | null; text: string }> = [];
+  const options: Array<string | null> = [];
 
-  new globalThis.HTMLRewriter()
+  new HTMLRewriter()
     .on('#cookie-choices', {
       element(element) {
         inForm = true;
@@ -235,7 +393,8 @@ function extractNotice(html) {
         });
       },
       text(chunk) {
-        if (inLink) links.at(-1).text += chunk.text;
+        const current = links.at(-1);
+        if (inLink && current) current.text += chunk.text;
       },
     })
     .on('#cookie-choices summary', {
@@ -290,13 +449,13 @@ test('built EN and FR banners disclose active optional services cleanly without 
         expectedSummary: 'Personnaliser',
         expectedOptions: ['verification', 'drafts', 'metrics'],
       },
-    ];
+    ] as const;
 
     for (const item of cases) {
-      const source = await Bun.file(
+      const sourceHtml = await Bun.file(
         join(root, 'core/public_html', item.lang, '_cookie-notice.html'),
       ).text();
-      expect(source, item.lang).not.toContain('data-contact-only');
+      expect(sourceHtml, item.lang).not.toContain('data-contact-only');
 
       const html = await Bun.file(
         join(outDir, 'public_html', item.lang, 'about.html'),
@@ -308,7 +467,7 @@ test('built EN and FR banners disclose active optional services cleanly without 
       expect(notice.hasHiddenChild).toBe(false);
       expect(notice.links).toEqual([item.expectedLink]);
       expect(notice.summary).toBe(item.expectedSummary);
-      expect(notice.options).toEqual(item.expectedOptions);
+      expect(notice.options).toEqual([...item.expectedOptions]);
     }
   } finally {
     await rm(work, { recursive: true, force: true });
@@ -352,31 +511,31 @@ test('cookies policy pages match sibling titled layout and include all four priv
   try {
     const outDir = join(work, 'site');
     await bundle(join(root, 'core/public_html'), outDir);
-    const manifest = await Bun.file(
+    const manifest = (await Bun.file(
       join(outDir, 'bun/public_html.manifest.json'),
-    ).json();
-    const cls = (name) => manifest.css.classes[name];
+    ).json()) as PolicyManifest;
+    const cls = (name: string): string => manifest.css.classes[name] ?? '';
 
     for (const lang of ['en', 'fr']) {
-      const source = await Bun.file(
+      const sourceHtml = await Bun.file(
         join(root, 'core/public_html', lang, 'cookies/cookies.shtml'),
       ).text();
-      expect(source, lang).not.toContain('data-contact-only');
+      expect(sourceHtml, lang).not.toContain('data-contact-only');
 
       const html = await Bun.file(
         join(outDir, 'public_html', lang, 'cookies/cookies.html'),
       ).text();
-      let mainClass = null;
+      const inspected: { mainClass: string | null } = { mainClass: null };
       let hasFavicon = false;
       let hasIntro = false;
       let hasNoscript = false;
       let hasPolicyCard = false;
       let sectionCount = 0;
 
-      new globalThis.HTMLRewriter()
+      new HTMLRewriter()
         .on('main', {
           element(element) {
-            mainClass = element.getAttribute('class');
+            inspected.mainClass = element.getAttribute('class');
           },
         })
         .on(`main.${cls('titled')} > div > .${cls('favicon')}`, {
@@ -406,7 +565,9 @@ test('cookies policy pages match sibling titled layout and include all four priv
         })
         .transform(html);
 
-      expect(mainClass, lang).toBe(`${cls('titled')} ${cls('cookie-policy')}`);
+      expect(inspected.mainClass, lang).toBe(
+        `${cls('titled')} ${cls('cookie-policy')}`,
+      );
       expect(hasFavicon, lang).toBe(true);
       expect(hasIntro, lang).toBe(true);
       expect(hasNoscript, lang).toBe(true);

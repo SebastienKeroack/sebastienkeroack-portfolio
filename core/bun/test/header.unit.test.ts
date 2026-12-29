@@ -1,13 +1,25 @@
 import { expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { bundle } from '../src/internal/bundle.mjs';
+import { runInNewContext } from 'node:vm';
+import { bundle } from '../src/internal/bundle.ts';
+
+interface HeaderManifest {
+  assets: Record<string, string>;
+  css: {
+    vars: Record<string, string>;
+  };
+}
 
 const root = resolve(import.meta.dir, '../../..');
 const stylesDir = resolve(import.meta.dir, '../../public_html/assets/styles');
 const scratch = join(root, '.cache', 'header-tests');
 
-async function readStyles() {
+async function readStyles(): Promise<{
+  globalCss: string;
+  headerCss: string;
+  cookieCss: string;
+}> {
   const [globalCss, headerCss, cookieCss] = await Promise.all([
     Bun.file(join(stylesDir, 'settings/global.css')).text(),
     Bun.file(join(stylesDir, 'skeleton/header.css')).text(),
@@ -43,12 +55,13 @@ test('global.css defines shared glassmorphism surface tokens, fallbacks, and acc
     /@media \(forced-colors: active\)\s*\{([\s\S]*?\n\})/,
   );
   expect(forcedColorsBlock).not.toBeNull();
-  expect(forcedColorsBlock[1]).toContain('--glass-bg: Canvas;');
-  expect(forcedColorsBlock[1]).toContain('--glass-border: CanvasText;');
-  expect(forcedColorsBlock[1]).toContain('--glass-filter: none;');
-  expect(forcedColorsBlock[1]).not.toContain('--glass-shadow');
-  expect(forcedColorsBlock[1]).not.toContain('--glass-highlight');
-  expect(forcedColorsBlock[1]).not.toContain('--glass-drawer-shadow');
+  const forcedColorsBody = forcedColorsBlock?.[1] ?? '';
+  expect(forcedColorsBody).toContain('--glass-bg: Canvas;');
+  expect(forcedColorsBody).toContain('--glass-border: CanvasText;');
+  expect(forcedColorsBody).toContain('--glass-filter: none;');
+  expect(forcedColorsBody).not.toContain('--glass-shadow');
+  expect(forcedColorsBody).not.toContain('--glass-highlight');
+  expect(forcedColorsBody).not.toContain('--glass-drawer-shadow');
 });
 
 test('header.css applies frosted glass on header::before without creating a backdrop-filter containing block on header', async () => {
@@ -58,7 +71,10 @@ test('header.css applies frosted glass on header::before without creating a back
     /^header\s*\{([\s\S]*?)(?=\n\s*&::before|\n\s*>)/m,
   );
   expect(headerTopDeclarations).not.toBeNull();
-  const topRules = headerTopDeclarations[1].replace(/\/\*[\s\S]*?\*\//g, '');
+  const topRules = (headerTopDeclarations?.[1] ?? '').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
   expect(topRules).not.toContain('backdrop-filter');
   expect(topRules).not.toContain('background-color');
   expect(topRules).not.toContain('box-shadow');
@@ -110,22 +126,65 @@ test('cookie-choices.css shares global glass surface tokens and bundled main.css
   const work = await mkdtemp(join(scratch, 'bundle-'));
   try {
     await bundle(join(root, 'core/public_html'), work);
-    const manifest = await Bun.file(
+    const manifest = (await Bun.file(
       join(work, 'bun/public_html.manifest.json'),
-    ).json();
+    ).json()) as HeaderManifest;
     const mainCssPath = manifest.assets['/assets/styles/main.css'];
+    expect(mainCssPath).toBeDefined();
+    if (!mainCssPath) throw new Error('Missing main.css asset');
     const bundledCss = await Bun.file(
       join(work, 'public_html', mainCssPath),
     ).text();
 
-    expect(bundledCss).toContain(
-      `backdrop-filter:var(${manifest.css.vars['--glass-filter']})`,
-    );
+    const glassFilterVar = manifest.css.vars['--glass-filter'];
+    expect(glassFilterVar).toBeDefined();
+    expect(bundledCss).toContain(`backdrop-filter:var(${glassFilterVar})`);
     expect(bundledCss).not.toContain('--glass-filter');
     expect(bundledCss).toContain('prefers-reduced-transparency:reduce');
     expect(bundledCss).toContain('forced-colors:active');
     expect(bundledCss).toContain('header:before');
   } finally {
     await rm(work, { recursive: true, force: true });
+  }
+});
+
+test('inline _header-selected-link.html highlights the active nav item without allocating URL', async () => {
+  const html = await Bun.file(
+    join(root, 'core/public_html/_header-selected-link.html'),
+  ).text();
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  expect(scriptMatch).not.toBeNull();
+  const inlineCode = scriptMatch?.[1] ?? '';
+  expect(inlineCode).not.toContain('new URL(');
+
+  const cases: ReadonlyArray<readonly [string | null, string | null]> = [
+    ['https://sebastienkeroack.com/en/about', 'header-nav-about'],
+    ['https://sebastienkeroack.com/fr/projects/', 'header-nav-projects'],
+    [
+      'https://sebastienkeroack.com/en/contact/?ref=top#form',
+      'header-nav-contact',
+    ],
+    ['https://sebastienkeroack.com/en/about?x=1', 'header-nav-about'],
+    [null, null],
+  ];
+
+  for (const [href, expectedId] of cases) {
+    const added: Array<{ id: string; cls: string }> = [];
+    runInNewContext(inlineCode, {
+      document: {
+        querySelector: (selector: string) =>
+          selector === 'link[rel="canonical"]' && href !== null ?
+            { href }
+          : null,
+        getElementById: (id: string) => ({
+          classList: {
+            add: (cls: string) => added.push({ id, cls }),
+          },
+        }),
+      },
+    });
+    expect(added, href ?? 'missing canonical').toEqual(
+      expectedId ? [{ id: expectedId, cls: 'hyperlink-selected' }] : [],
+    );
   }
 });

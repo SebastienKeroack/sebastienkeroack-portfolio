@@ -1,22 +1,36 @@
 import { describe, expect, test } from 'bun:test';
 import { extname } from 'node:path';
 
+type ContentCheck = string | readonly [string, string] | undefined;
+type RouteRow = readonly [
+  path: string,
+  status: number,
+  location?: string | null | undefined,
+  content?: ContentCheck,
+  lacks?: readonly string[],
+  init?: RequestInit,
+];
+
 // The origin of a running runtime-frontend image: http://127.0.0.1:18271, say.
-const base = process.env.PORTFOLIO_FRONTEND_URL;
+const base = process.env['PORTFOLIO_FRONTEND_URL'];
 
 const refresh = 'content="0; url=';
 const php = '<?php';
 const en404 = '404 - Page can not be found!';
 const fr404 = '404 - Page introuvable!';
 const form = '/en/contact/contact-form-submit';
-const canonical = (path) => `href="https://sebastienkeroack.com${path}"`;
-const enAbout = [canonical('/en/about'), 'SOFTWARE DEVELOPER'];
-const frAbout = [canonical('/fr/about'), 'DÉVELOPPEUR LOGICIEL'];
+const canonical = (path: string): string =>
+  `href="https://sebastienkeroack.com${path}"`;
+const enAbout = [canonical('/en/about'), 'SOFTWARE DEVELOPER'] as const;
+const frAbout = [canonical('/fr/about'), 'DÉVELOPPEUR LOGICIEL'] as const;
 const enError = [
   en404,
   'Sorry, the page you are looking for could not be found!',
-];
-const frError = [fr404, 'Désolé, la page que vous recherchez est introuvable!'];
+] as const;
+const frError = [
+  fr404,
+  'Désolé, la page que vous recherchez est introuvable!',
+] as const;
 const defaultCsp =
   "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
 const contactCsp =
@@ -26,11 +40,18 @@ const contactSubmitCsp =
 const contactConfigCsp =
   "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'";
 
+function assertDefined<T>(value: T | null | undefined, label: string): T {
+  if (value === null || value === undefined) {
+    throw new Error(`Expected ${label} to be defined`);
+  }
+  return value;
+}
+
 function expectSecurityHeaders(
-  response,
-  label,
+  response: Response,
+  label: string,
   { frameOptions = 'DENY', csp = defaultCsp } = {},
-) {
+): void {
   expect(response.headers.has('server'), label).toBe(false);
   expect(response.headers.get('x-content-type-options'), label).toBe('nosniff');
   expect(response.headers.get('referrer-policy'), label).toBe(
@@ -42,7 +63,8 @@ function expectSecurityHeaders(
   expect(response.headers.get('x-frame-options'), label).toBe(frameOptions);
   expect(response.headers.get('content-security-policy'), label).toBe(csp);
 }
-const assetTypes = {
+
+const assetTypes: Record<string, string> = {
   '.css': 'text/css',
   '.js': 'application/javascript',
   '.jpeg': 'image/jpeg',
@@ -53,7 +75,7 @@ const fixedIcons = new Set([
   '/favicon.svg',
   '/assets/images/icons/favicon-1x1.png',
 ]);
-const post = {
+const post: RequestInit = {
   method: 'POST',
   body: new URLSearchParams({
     name: 'a',
@@ -69,7 +91,7 @@ const followed = new Set(['/', '/en/', '/fr/']);
 // Each row: path, status, location (null: absent; undefined: not asserted),
 // the required body marker (optionally paired with a heading), the substrings
 // the body lacks, the request options.
-const rows = [
+const rows: readonly RouteRow[] = [
   ['/', 200, undefined, 'content="0; url=/en/"'],
   ['/healthz', 200, null, 'ok\n'],
   ['/en/about', 200, null, enAbout, [refresh]],
@@ -162,9 +184,11 @@ const rows = [
 
 // Without a URL there is no server to ask.
 describe.skipIf(!base)('the portfolio frontend', () => {
+  const origin = base ?? '';
+
   for (const encoding of ['gzip', 'br'])
     test(`serves and revalidates ${encoding} HTML`, async () => {
-      const url = new URL('/en/about', base);
+      const url = new URL('/en/about', origin);
       const headers = { 'accept-encoding': encoding };
       const identity = await fetch(url, {
         headers: { 'accept-encoding': 'identity' },
@@ -178,7 +202,7 @@ describe.skipIf(!base)('the portfolio frontend', () => {
       expect(validator).toBeTruthy();
       expect(await first.text()).toBe(await identity.text());
       const second = await fetch(url, {
-        headers: { ...headers, 'if-none-match': validator },
+        headers: { ...headers, 'if-none-match': validator ?? '' },
       });
       expect(second.status).toBe(304);
       expect(await second.text()).toBe('');
@@ -186,11 +210,14 @@ describe.skipIf(!base)('the portfolio frontend', () => {
 
   for (const encoding of ['br', 'gzip'])
     test(`compresses the shared JavaScript bundle with ${encoding}`, async () => {
-      const page = await fetch(new URL('/en/contact/', base));
-      const [, src] = (await page.text()).match(
-        /<script src="([^"]+\.min\.js)"/,
+      const page = await fetch(new URL('/en/contact/', origin));
+      const src = assertDefined(
+        (await page.text()).match(
+          /<script\b[^>]*\bsrc="([^"]+\.min\.js)"/,
+        )?.[1],
+        'script bundle src',
       );
-      const response = await fetch(new URL(src, base), {
+      const response = await fetch(new URL(src, origin), {
         headers: { 'accept-encoding': encoding },
       });
       expect(response.headers.get('content-encoding')).toBe(encoding);
@@ -201,7 +228,7 @@ describe.skipIf(!base)('the portfolio frontend', () => {
     });
 
   test('respects clients that reject compression and serves byte ranges of the original', async () => {
-    const url = new URL('/en/about', base);
+    const url = new URL('/en/about', origin);
     const identity = await fetch(url, {
       headers: { 'accept-encoding': 'br;q=0, gzip;q=0' },
     });
@@ -221,7 +248,7 @@ describe.skipIf(!base)('the portfolio frontend', () => {
       '/en/about/12345678.min.js',
       '/en/projects/projects.html/12345678.min.js',
     ]) {
-      const response = await fetch(new URL(path, base));
+      const response = await fetch(new URL(path, origin));
       expect(response.status, path).toBe(404);
       const cache = response.headers.get('cache-control') ?? '';
       expect(cache, path).not.toContain('immutable');
@@ -234,7 +261,7 @@ describe.skipIf(!base)('the portfolio frontend', () => {
 
   for (const [path, status, location, content, lacks = [], init] of rows)
     test(`${init?.method ?? 'GET'} ${path}`, async () => {
-      const response = await fetch(new URL(path, base), {
+      const response = await fetch(new URL(path, origin), {
         ...init,
         redirect: followed.has(path) ? 'follow' : 'manual',
       });
@@ -255,21 +282,27 @@ describe.skipIf(!base)('the portfolio frontend', () => {
         expect(text, path).not.toContain('content="index, follow"');
         expect(text, path).not.toContain('s.whc.ca');
       }
-      const [contains, heading] = [content].flat();
+      const [contains, heading]: readonly [
+        string | undefined,
+        string | undefined,
+      ] =
+        typeof content === 'string' || content === undefined ?
+          [content, undefined]
+        : content;
       if (contains) expect(text).toContain(contains);
       for (const absent of lacks) expect(text).not.toContain(absent);
       if (heading) {
         const contentType = response.headers.get('content-type');
-        expect(contentType?.split(';', 1)[0].trim().toLowerCase()).toBe(
+        expect(contentType?.split(';', 1)[0]?.trim().toLowerCase()).toBe(
           'text/html',
         );
-        let lang;
+        const state: { lang: string | null } = { lang: null };
         let headingText = '';
-        const headings = [];
-        new globalThis.HTMLRewriter()
+        const headings: string[] = [];
+        new HTMLRewriter()
           .on('html', {
             element(html) {
-              lang = html.getAttribute('lang');
+              state.lang = html.getAttribute('lang');
             },
           })
           .on('main h1, main h2', {
@@ -284,22 +317,23 @@ describe.skipIf(!base)('the portfolio frontend', () => {
             },
           })
           .transform(text);
-        expect(lang).toBe(path.split('/')[1]);
+        expect(state.lang).toBe(path.split('/')[1] ?? null);
         expect(headings).toContain(heading);
       }
     });
 
   test('shares a single cached technology sprite across both languages', async () => {
-    const sprites = [];
+    const sprites: string[] = [];
     for (const lang of ['en', 'fr']) {
-      const page = await fetch(new URL(`/${lang}/projects/`, base));
-      const labels = new Set();
-      const stylesheets = [];
+      const page = await fetch(new URL(`/${lang}/projects/`, origin));
+      const labels = new Set<string>();
+      const stylesheets: string[] = [];
       let separateIconCount = 0;
-      new globalThis.HTMLRewriter()
+      new HTMLRewriter()
         .on('main > div > ul [role="img"]', {
           element(icon) {
-            labels.add(icon.getAttribute('aria-label'));
+            const label = icon.getAttribute('aria-label');
+            if (label) labels.add(label);
           },
         })
         .on('main > div > ul img', {
@@ -309,7 +343,8 @@ describe.skipIf(!base)('the portfolio frontend', () => {
         })
         .on('link[rel="stylesheet"]', {
           element(link) {
-            stylesheets.push(link.getAttribute('href'));
+            const href = link.getAttribute('href');
+            if (href) stylesheets.push(href);
           },
         })
         .transform(await page.text());
@@ -325,24 +360,26 @@ describe.skipIf(!base)('the portfolio frontend', () => {
       ]);
       expect(separateIconCount).toBe(0);
 
-      const images = new Set();
+      const images = new Set<string>();
       for (const href of stylesheets) {
         const css = await fetch(new URL(href, page.url));
         expect(css.status).toBe(200);
-        for (const [, url] of (await css.text()).matchAll(
+        for (const match of (await css.text()).matchAll(
           /url\(["']?([^"')]+\.svg)["']?\)/g,
-        ))
-          images.add(new URL(url, css.url).pathname);
+        )) {
+          if (match[1]) images.add(new URL(match[1], css.url).pathname);
+        }
       }
       expect(images.size).toBe(1);
-      sprites.push([...images][0]);
+      sprites.push(assertDefined([...images][0], `${lang} sprite`));
     }
-    expect(sprites[0]).toBe(sprites[1]);
-    const sprite = await fetch(new URL(sprites[0], base));
+    const spritePath = assertDefined(sprites[0], 'en sprite');
+    expect(sprites[1]).toBe(spritePath);
+    const sprite = await fetch(new URL(spritePath, origin));
     expect(sprite.status).toBe(200);
     expect(sprite.headers.get('content-type')).toContain('image/svg+xml');
     expect(sprite.headers.get('cache-control')).toContain('immutable');
-    const bytes = await fetch(new URL(sprites[0], base), {
+    const bytes = await fetch(new URL(spritePath, origin), {
       headers: { range: 'bytes=0-15', 'accept-encoding': 'gzip' },
     });
     expect(bytes.status).toBe(206);
@@ -353,10 +390,10 @@ describe.skipIf(!base)('the portfolio frontend', () => {
 
   for (const lang of ['en', 'fr']) {
     test(`links ${lang} navigation directly to the directory routes`, async () => {
-      const page = await fetch(new URL(`/${lang}/contact/`, base));
-      const hrefs = [];
+      const page = await fetch(new URL(`/${lang}/contact/`, origin));
+      const hrefs: Array<string | null> = [];
       const html = await page.text();
-      new globalThis.HTMLRewriter()
+      new HTMLRewriter()
         .on('header a', {
           element(link) {
             hrefs.push(link.getAttribute('href'));
@@ -371,9 +408,13 @@ describe.skipIf(!base)('the portfolio frontend', () => {
     });
 
     test(`defers below-first project covers in ${lang}`, async () => {
-      const page = await fetch(new URL(`/${lang}/projects/`, base));
-      const covers = [];
-      new globalThis.HTMLRewriter()
+      const page = await fetch(new URL(`/${lang}/projects/`, origin));
+      const covers: Array<{
+        loading: string | null;
+        srcset: string | null;
+        dimensions: readonly [string | null, string | null];
+      }> = [];
+      new HTMLRewriter()
         .on('main > div img', {
           element(image) {
             covers.push({
@@ -403,7 +444,7 @@ describe.skipIf(!base)('the portfolio frontend', () => {
 
   for (const path of ['/en/about', '/fr/about'])
     test(`caches the fingerprinted assets and revalidates icons on ${path}`, async () => {
-      const page = await fetch(new URL(path, base), {
+      const page = await fetch(new URL(path, origin), {
         redirect: 'manual',
       });
       const html = await page.text();
@@ -411,19 +452,25 @@ describe.skipIf(!base)('the portfolio frontend', () => {
         /<source media="print" srcset="\/assets\/images\/qr-codes\/[0-9a-f]{8}\.jpeg">/,
       );
       expect(html).toMatch(/<img[^>]+src="data:,"[^>]*>/);
-      const assets = [
-        ...html.matchAll(
-          /(?:href|src)="(\/[^"]+\.(?:css|js|png|svg|ico|webp))"/g,
-        ),
-      ].map((match) => match[1]);
-      for (const [, srcset] of html.matchAll(/srcset="([^"]+)"/g))
-        for (const candidate of srcset.split(', '))
-          assets.push(candidate.split(' ')[0]);
-      expect(assets.map(extname)).toEqual(
-        expect.arrayContaining(Object.keys(assetTypes)),
-      );
+      const assets: string[] = [];
+      for (const match of html.matchAll(
+        /(?:href|src)="(\/[^"]+\.(?:css|js|png|svg|ico|webp))"/g,
+      )) {
+        if (match[1]) assets.push(match[1]);
+      }
+      for (const match of html.matchAll(/srcset="([^"]+)"/g)) {
+        const srcset = match[1];
+        if (!srcset) continue;
+        for (const candidate of srcset.split(', ')) {
+          const url = candidate.split(' ')[0];
+          if (url) assets.push(url);
+        }
+      }
+      const assetExtensions = assets.map(extname);
+      for (const extension of Object.keys(assetTypes))
+        expect(assetExtensions).toContain(extension);
       for (const asset of new Set(assets)) {
-        const response = await fetch(new URL(asset, base), {
+        const response = await fetch(new URL(asset, origin), {
           redirect: 'manual',
         });
         expect(response.status, asset).toBe(200);
@@ -460,8 +507,9 @@ describe.skipIf(!base)('the portfolio frontend', () => {
         }
       }
     });
+
   test('serves runtime /contact-config.json with strict no-store JSON headers and rejects subpaths', async () => {
-    const response = await fetch(new URL('/contact-config.json', base), {
+    const response = await fetch(new URL('/contact-config.json', origin), {
       redirect: 'manual',
     });
     expect(response.status).toBe(200);
@@ -474,11 +522,11 @@ describe.skipIf(!base)('the portfolio frontend', () => {
     expectSecurityHeaders(response, '/contact-config.json', {
       csp: contactConfigCsp,
     });
-    const config = await response.json();
+    const config = (await response.json()) as Record<string, unknown>;
     expect(Object.keys(config)).toEqual(['recaptchaSiteKey']);
-    expect(typeof config.recaptchaSiteKey).toBe('string');
+    expect(typeof config['recaptchaSiteKey']).toBe('string');
 
-    const subpath = await fetch(new URL('/contact-config.json/foo', base), {
+    const subpath = await fetch(new URL('/contact-config.json/foo', origin), {
       redirect: 'manual',
     });
     expect(subpath.status).toBe(404);
@@ -487,13 +535,13 @@ describe.skipIf(!base)('the portfolio frontend', () => {
     );
   });
 
-  const feedbackByLocale = {
+  const feedbackByLocale: Record<string, string> = {
     en: 'Please enter a valid subject.',
     fr: 'veuillez saisir un sujet valide.',
   };
   for (const [lang, feedback] of Object.entries(feedbackByLocale)) {
     test(`serves the configured form and canonical endpoint in ${lang}`, async () => {
-      const page = await fetch(new URL(`/${lang}/contact/`, base));
+      const page = await fetch(new URL(`/${lang}/contact/`, origin));
       expect(page.status).toBe(200);
       expectSecurityHeaders(page, `/${lang}/contact/`, { csp: contactCsp });
       const html = await page.text();
@@ -535,7 +583,7 @@ describe.skipIf(!base)('the portfolio frontend', () => {
       const sameOrigin = await fetch(endpoint, {
         ...post,
         headers: {
-          origin: new URL(base).origin,
+          origin: new URL(origin).origin,
           'sec-fetch-site': 'same-origin',
         },
       });
@@ -546,7 +594,7 @@ describe.skipIf(!base)('the portfolio frontend', () => {
         { origin: 'https://evil.example' },
         { origin: 'null' },
         { 'sec-fetch-site': 'cross-site' },
-      ]) {
+      ] as ReadonlyArray<Record<string, string>>) {
         const blocked = await fetch(endpoint, { ...post, headers });
         expect(blocked.status, JSON.stringify(headers)).toBe(403);
         const blockedBody = await blocked.text();
@@ -558,8 +606,9 @@ describe.skipIf(!base)('the portfolio frontend', () => {
 
       const styles = [...result.matchAll(/href="([^"]+\.min\.css)"/g)];
       expect(styles).toHaveLength(2);
-      for (const [, href] of styles) {
-        expect((await fetch(new URL(href, base))).status).toBe(200);
+      for (const match of styles) {
+        const href = assertDefined(match[1], 'submit stylesheet href');
+        expect((await fetch(new URL(href, origin))).status).toBe(200);
       }
     });
   }
