@@ -12,6 +12,7 @@ beforeEach(function () {
   CaptchaStub::$options = [];
   CaptchaStub::$url = '';
   CaptchaStub::$status = 200;
+  CaptchaStub::$throwOnExec = null;
   CaptchaStub::$response = json_encode([
     'tokenProperties' => [
       'valid' => true,
@@ -42,6 +43,7 @@ beforeEach(function () {
 });
 
 afterEach(function () {
+  CaptchaStub::$throwOnExec = null;
   $_POST = $this->post;
   $_ENV = $this->environment;
   $_SERVER = $this->server;
@@ -345,5 +347,50 @@ it(
     expect($form->toHTML())
       ->toContain('Sorry, there seems to be a problem.')
       ->not->toContain('fixture-invalid-address');
+  },
+);
+
+it(
+  'redacts the reCAPTCHA token in stack traces when verification throws',
+  function () {
+    $token = 'super-secret-recaptcha-token';
+    $param = new \ReflectionMethod(
+      ReCAPTCHAEnterprise::class,
+      'verify',
+    )->getParameters()[0];
+    expect($param->getAttributes(\SensitiveParameter::class))->toHaveCount(1);
+
+    CaptchaStub::$throwOnExec = 'Simulated cURL transport failure';
+    $captured = captureExceptionTrace(static function () use ($token): void {
+      ReCAPTCHAEnterprise::verify($token);
+    });
+
+    expect($captured['exception'])->toBeInstanceOf(\RuntimeException::class);
+    $trace = $captured['trace'];
+    $verifyFrame = null;
+    foreach ($trace as $frame) {
+      if (
+        ($frame['class'] ?? null) === ReCAPTCHAEnterprise::class &&
+        ($frame['function'] ?? null) === 'verify'
+      ) {
+        $verifyFrame = $frame;
+        break;
+      }
+    }
+
+    expect($verifyFrame)->not->toBeNull();
+    expect($verifyFrame['args'][0] ?? null)->toBeInstanceOf(
+      \SensitiveParameterValue::class,
+    );
+
+    $traceAsString = $captured['traceAsString'];
+    $traceDump = print_r($trace, true);
+    expect($traceAsString)
+      ->toContain('Object(SensitiveParameterValue)')
+      ->not->toContain($token)
+      ->not->toContain('fixture-api-key');
+    expect($traceDump)
+      ->not->toContain($token)
+      ->not->toContain('fixture-api-key');
   },
 );

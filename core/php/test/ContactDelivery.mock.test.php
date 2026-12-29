@@ -400,3 +400,112 @@ it(
   'english with phone' => ['en', '+1 (514) 555-0194', 'Contact form: '],
   'french without phone' => ['fr', '', 'Formulaire de contact : '],
 ]);
+
+it(
+  'redacts SMTP credentials and visitor PII in stack traces when delivery throws',
+  function (int $failingAttempt, string $outerMethod) {
+    $post = $_POST;
+    $environment = $_ENV;
+    $_POST = [
+      'g-recaptcha-response' => 'fixture-captcha-token',
+      'name' => 'Trace Test Visitor',
+      'email' => 'visitor-secret@example.test',
+      'tel' => '+1-555-0199',
+      'subject' => 'Confidential Trace Subject',
+      'message' => 'Private trace message body',
+    ];
+    $_ENV = [
+      'SMTP_USERNAME' => 'smtp-secret-user@example.test',
+      'SMTP_NAME' => 'Example',
+      'SMTP_PASSWORD' => 'smtp-super-secret-password',
+      'SMTP_HOST' => 'smtp.example.test',
+      'SMTP_CONTACT_RECIPIENT' => 'webmaster@example.test',
+    ];
+
+    try {
+      Lang::initialize('en');
+      $mail = new class ($failingAttempt) extends PHPMailer {
+        private int $attempts = 0;
+
+        public function __construct(private readonly int $failingAttempt) {
+          parent::__construct(true);
+        }
+
+        #[\Override]
+        public function send(): bool {
+          if (++$this->attempts === $this->failingAttempt) {
+            throw new \RuntimeException('Simulated transport failure');
+          }
+          return true;
+        }
+
+        #[\Override]
+        public function smtpClose(): void {
+          // No network socket opened in transport-failure test.
+        }
+      };
+
+      $form = new Contact(static fn(): bool => true, $mail);
+      $captured = captureExceptionTrace(static function () use ($form): void {
+        $form->submit();
+      });
+
+      expect($captured['exception'])->toBeInstanceOf(\RuntimeException::class);
+
+      $trace = $captured['trace'];
+      $sendEmailFrame = null;
+      $outerFrame = null;
+      foreach ($trace as $frame) {
+        if (($frame['class'] ?? null) !== Contact::class) {
+          continue;
+        }
+        if (($frame['function'] ?? null) === 'sendEmail') {
+          $sendEmailFrame = $frame;
+        } elseif (($frame['function'] ?? null) === $outerMethod) {
+          $outerFrame = $frame;
+        }
+      }
+
+      expect($sendEmailFrame)->not->toBeNull();
+      expect($sendEmailFrame['args'][0] ?? null)->toBeInstanceOf(
+        \SensitiveParameterValue::class,
+      );
+      expect($sendEmailFrame['args'][1] ?? null)->toBeInstanceOf(
+        \SensitiveParameterValue::class,
+      );
+
+      expect($outerFrame)->not->toBeNull();
+      expect($outerFrame['args'][0] ?? null)->toBeInstanceOf(
+        \SensitiveParameterValue::class,
+      );
+      expect($outerFrame['args'][1] ?? null)->toBeInstanceOf(
+        \DateTimeImmutable::class,
+      );
+
+      $traceAsString = $captured['traceAsString'];
+      $traceDump = print_r($trace, true);
+      expect($traceAsString)->toContain('Object(SensitiveParameterValue)');
+
+      $sensitiveValues = [
+        'smtp-super-secret-password',
+        'smtp-secret-user@example.test',
+        'Trace Test Visitor',
+        'visitor-secret@example.test',
+        '+1-555-0199',
+        'Confidential Trace Subject',
+        'Private trace message body',
+      ];
+      foreach ($sensitiveValues as $sensitiveValue) {
+        expect($traceAsString)->not->toContain($sensitiveValue);
+        expect($traceDump)->not->toContain($sensitiveValue);
+      }
+    } finally {
+      $_POST = $post;
+      $_ENV = $environment;
+      Lang::clear();
+    }
+  },
+)->with([
+  'webmaster delivery' => [1, 'sendFormToWebmaster'],
+  'confirmation delivery' => [2, 'sendConfirmationToUser'],
+]);

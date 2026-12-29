@@ -20,7 +20,7 @@ final class Contact {
   /** @param Closure(string): bool $verifyCaptcha */
   public function __construct(
     private readonly Closure $verifyCaptcha = ReCAPTCHAEnterprise::verify(...),
-    private readonly ?PHPMailer $mailer = null,
+    #[\SensitiveParameter] private readonly ?PHPMailer $mailer = null,
   ) {
     $this->add(
       'g-recaptcha-response',
@@ -78,7 +78,9 @@ final class Contact {
   }
 
   /** @param array<string, mixed> $server */
-  public static function isSameOriginRequest(array $server): bool {
+  public static function isSameOriginRequest(
+    #[\SensitiveParameter] array $server,
+  ): bool {
     $fetchSite = $server['HTTP_SEC_FETCH_SITE'] ?? null;
     if (
       is_string($fetchSite) &&
@@ -238,7 +240,10 @@ final class Contact {
     return $mail;
   }
 
-  private function sendEmail(PHPMailer $mail, ContactEmail $email): bool {
+  private function sendEmail(
+    #[\SensitiveParameter] PHPMailer $mail,
+    #[\SensitiveParameter] ContactEmail $email,
+  ): bool {
     $mail->Subject = $email->subject;
     $mail->Body = $email->html;
     $mail->AltBody = $email->text;
@@ -246,7 +251,7 @@ final class Contact {
   }
 
   private function sendFormToWebmaster(
-    PHPMailer $mail,
+    #[\SensitiveParameter] PHPMailer $mail,
     DateTimeImmutable $submittedAt,
   ): bool {
     $mail->addAddress($_ENV['SMTP_CONTACT_RECIPIENT'] ?? '');
@@ -265,7 +270,7 @@ final class Contact {
   }
 
   private function sendConfirmationToUser(
-    PHPMailer $mail,
+    #[\SensitiveParameter] PHPMailer $mail,
     DateTimeImmutable $submittedAt,
   ): bool {
     $mail->addAddress($this->email, $this->name);

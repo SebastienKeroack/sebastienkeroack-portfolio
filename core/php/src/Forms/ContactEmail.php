@@ -38,19 +38,19 @@ final readonly class ContactEmail {
   ];
 
   private function __construct(
-    public string $subject,
-    public string $html,
-    public string $text,
+    #[\SensitiveParameter] public string $subject,
+    #[\SensitiveParameter] public string $html,
+    #[\SensitiveParameter] public string $text,
   ) {
     // Immutable rendered email.
   }
 
   public static function adminNotification(
-    string $name,
-    string $email,
-    string $tel,
-    string $subject,
-    string $message,
+    #[\SensitiveParameter] string $name,
+    #[\SensitiveParameter] string $email,
+    #[\SensitiveParameter] string $tel,
+    #[\SensitiveParameter] string $subject,
+    #[\SensitiveParameter] string $message,
     DateTimeImmutable $submittedAt,
   ): self {
     $in = self::prepare($name, $email, $tel, $subject, $message, $submittedAt);
@@ -98,11 +98,11 @@ final readonly class ContactEmail {
   }
 
   public static function senderConfirmation(
-    string $name,
-    string $email,
-    string $tel,
-    string $subject,
-    string $message,
+    #[\SensitiveParameter] string $name,
+    #[\SensitiveParameter] string $email,
+    #[\SensitiveParameter] string $tel,
+    #[\SensitiveParameter] string $subject,
+    #[\SensitiveParameter] string $message,
     DateTimeImmutable $submittedAt,
   ): self {
     $in = self::prepare($name, $email, $tel, $subject, $message, $submittedAt);
@@ -143,11 +143,11 @@ final readonly class ContactEmail {
 
   /** @return array<string, string> */
   private static function prepare(
-    string $name,
-    string $email,
-    string $tel,
-    string $subject,
-    string $message,
+    #[\SensitiveParameter] string $name,
+    #[\SensitiveParameter] string $email,
+    #[\SensitiveParameter] string $tel,
+    #[\SensitiveParameter] string $subject,
+    #[\SensitiveParameter] string $message,
     DateTimeImmutable $submittedAt,
   ): array {
     $code = strtolower(Lang::get('lang_code'));
@@ -171,7 +171,11 @@ final readonly class ContactEmail {
    * @param array<string, string> $in
    * @param array<string, mixed> $spec
    */
-  private static function render(string $kind, array $in, array $spec): self {
+  private static function render(
+    string $kind,
+    #[\SensitiveParameter] array $in,
+    #[\SensitiveParameter] array $spec,
+  ): self {
     $v = self::VARIANTS[$kind];
     $spec += [
       'badge' => Lang::get("mail_{$kind}_badge"),
@@ -194,7 +198,10 @@ final readonly class ContactEmail {
    * @param array<string, string> $in
    * @param array<string, mixed> $spec
    */
-  private static function renderHtml(array $in, array $spec): string {
+  private static function renderHtml(
+    #[\SensitiveParameter] array $in,
+    #[\SensitiveParameter] array $spec,
+  ): string {
     $v = $spec['variant'];
     $lang = self::esc($in['lang']);
     $siteUrl = self::esc($in['siteUrl']);
@@ -406,7 +413,7 @@ final readonly class ContactEmail {
     string $cls,
     string $bg,
     string $pad,
-    string $inner,
+    #[\SensitiveParameter] string $inner,
   ): string {
     $tw = self::TBL . ' width="100%"';
     return "<table {$tw} style=\"width:100%;border-collapse:separate;" .
@@ -425,7 +432,7 @@ final readonly class ContactEmail {
   }
 
   private static function p(
-    string $innerHtml,
+    #[\SensitiveParameter] string $innerHtml,
     string $style,
     string $cls = 'em-text',
   ): string {
@@ -436,7 +443,9 @@ final readonly class ContactEmail {
   }
 
   /** @param list<string> $paragraphs */
-  private static function renderIntroRow(array $paragraphs): string {
+  private static function renderIntroRow(
+    #[\SensitiveParameter] array $paragraphs,
+  ): string {
     if ($paragraphs === []) {
       return '';
     }
@@ -455,7 +464,10 @@ final readonly class ContactEmail {
   }
 
   /** @param list<array{0: string, 1: string, 2: string, 3: ?string}> $rows */
-  private static function renderMetaRow(?string $heading, array $rows): string {
+  private static function renderMetaRow(
+    ?string $heading,
+    #[\SensitiveParameter] array $rows,
+  ): string {
     $font = self::FONT;
     $wrap = self::WRAP;
     $tw = self::TBL . ' width="100%"';
@@ -512,7 +524,7 @@ final readonly class ContactEmail {
 
   private static function renderMessageRow(
     string $heading,
-    string $message,
+    #[\SensitiveParameter] string $message,
   ): string {
     $paragraphs = preg_split('/\n{2,}/', $message) ?: [$message];
     $last = count($paragraphs) - 1;
@@ -537,7 +549,7 @@ final readonly class ContactEmail {
    * @param ?array<string, string> $signOff
    */
   private static function renderTailRow(
-    ?array $reply,
+    #[\SensitiveParameter] ?array $reply,
     ?array $signOff,
   ): string {
     $font = self::FONT;
@@ -593,7 +605,10 @@ final readonly class ContactEmail {
    * @param array<string, string> $in
    * @param array<string, mixed> $spec
    */
-  private static function renderText(array $in, array $spec): string {
+  private static function renderText(
+    #[\SensitiveParameter] array $in,
+    #[\SensitiveParameter] array $spec,
+  ): string {
     $rule = str_repeat('-', 48);
     $colon = Lang::get('mail_colon');
     $lines = [self::BRAND . ' — ' . $spec['heading'], str_repeat('=', 48), ''];
@@ -632,18 +647,25 @@ final readonly class ContactEmail {
     return implode("\n", $lines);
   }
 
-  private static function singleLine(string $value): string {
+  private static function singleLine(
+    #[\SensitiveParameter] string $value,
+  ): string {
     return trim(
       (string) preg_replace('/[\x00-\x1F\x7F\x{2028}\x{2029}]+/u', ' ', $value),
     );
   }
 
-  private static function normalizeBody(string $value): string {
+  private static function normalizeBody(
+    #[\SensitiveParameter] string $value,
+  ): string {
     $normalized = str_replace(["\r\n", "\r"], "\n", $value);
     return trim((string) preg_replace('/\n{3,}/', "\n\n", $normalized));
   }
 
-  private static function truncate(string $value, int $maxChars): string {
+  private static function truncate(
+    #[\SensitiveParameter] string $value,
+    int $maxChars,
+  ): string {
     $collapsed = trim((string) preg_replace('/\s+/u', ' ', $value));
     if (mb_strlen($collapsed, 'UTF-8') <= $maxChars) {
       return $collapsed;
@@ -652,8 +674,8 @@ final readonly class ContactEmail {
   }
 
   private static function mailtoUrl(
-    string $email,
-    ?string $subject = null,
+    #[\SensitiveParameter] string $email,
+    #[\SensitiveParameter] ?string $subject = null,
   ): string {
     $clean = self::singleLine($email);
     $at = strrpos($clean, '@');
@@ -670,12 +692,12 @@ final readonly class ContactEmail {
     return $url;
   }
 
-  private static function telUrl(string $tel): ?string {
+  private static function telUrl(#[\SensitiveParameter] string $tel): ?string {
     $dialable = (string) preg_replace('/(?!^\+)[^0-9]/', '', trim($tel));
     return preg_match('/\d/', $dialable) === 1 ? 'tel:' . $dialable : null;
   }
 
-  private static function esc(string $value): string {
+  private static function esc(#[\SensitiveParameter] string $value): string {
     return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
   }
 }

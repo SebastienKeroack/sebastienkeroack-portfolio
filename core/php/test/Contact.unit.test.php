@@ -328,3 +328,88 @@ it(
     }
   },
 );
+
+describe('stack-trace parameter redaction', function () {
+  it(
+    'redacts the PHPMailer instance passed to Contact::__construct',
+    function () {
+      $mailer = new PHPMailer(true);
+      $mailer->Username = 'ctor-secret-user@example.test';
+      $mailer->Password = 'ctor-super-secret-password';
+      $invalidVerifier = 'not-a-closure';
+
+      $captured = captureExceptionTrace(static function () use (
+        $invalidVerifier,
+        $mailer,
+      ): void {
+        new Contact($invalidVerifier, $mailer);
+      });
+
+      expect($captured['exception'])->toBeInstanceOf(\TypeError::class);
+      $frame = $captured['trace'][0] ?? [];
+      expect($frame['class'] ?? null)->toBe(Contact::class);
+      expect($frame['function'] ?? null)->toBe('__construct');
+      expect($frame['args'][0] ?? null)->toBe('not-a-closure');
+      expect($frame['args'][1] ?? null)->toBeInstanceOf(
+        \SensitiveParameterValue::class,
+      );
+
+      $traceDump = print_r($captured['trace'], true);
+      expect($captured['traceAsString'])
+        ->toContain("'not-a-closure'")
+        ->toContain('Object(SensitiveParameterValue)')
+        ->not->toContain('ctor-super-secret-password')
+        ->not->toContain('ctor-secret-user@example.test');
+      expect($traceDump)
+        ->not->toContain('ctor-super-secret-password')
+        ->not->toContain('ctor-secret-user@example.test');
+    },
+  );
+
+  it(
+    'redacts the server array parameter passed to Contact::isSameOriginRequest',
+    function () {
+      $invalidServer = 'SMTP_PASSWORD=server-trace-secret';
+
+      $captured = captureExceptionTrace(static function () use (
+        $invalidServer,
+      ): void {
+        Contact::isSameOriginRequest($invalidServer);
+      });
+
+      expect($captured['exception'])->toBeInstanceOf(\TypeError::class);
+      $frame = $captured['trace'][0] ?? [];
+      expect($frame['class'] ?? null)->toBe(Contact::class);
+      expect($frame['function'] ?? null)->toBe('isSameOriginRequest');
+      expect($frame['args'][0] ?? null)->toBeInstanceOf(
+        \SensitiveParameterValue::class,
+      );
+
+      $traceDump = print_r($captured['trace'], true);
+      expect($captured['traceAsString'])
+        ->toContain('Object(SensitiveParameterValue)')
+        ->not->toContain('server-trace-secret');
+      expect($traceDump)->not->toContain('server-trace-secret');
+    },
+  );
+
+  it(
+    'marks sensitive Contact parameters with SensitiveParameter while keeping non-sensitive metadata visible',
+    function (string $method, array $expectedSensitive) {
+      $reflection = new ReflectionMethod(Contact::class, $method);
+      $actual = [];
+      foreach ($reflection->getParameters() as $param) {
+        if ($param->getAttributes(\SensitiveParameter::class) !== []) {
+          $actual[] = $param->getName();
+        }
+      }
+      expect($actual)->toBe($expectedSensitive);
+    },
+  )->with([
+    '__construct' => ['__construct', ['mailer']],
+    'isSameOriginRequest' => ['isSameOriginRequest', ['server']],
+    'sendEmail' => ['sendEmail', ['mail', 'email']],
+    'sendFormToWebmaster' => ['sendFormToWebmaster', ['mail']],
+    'sendConfirmationToUser' => ['sendConfirmationToUser', ['mail']],
+  ]);
+});

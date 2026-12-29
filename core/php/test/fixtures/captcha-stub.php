@@ -9,6 +9,7 @@ final class CaptchaStub {
   public static string $url;
   public static string|false $response;
   public static int $status;
+  public static ?string $throwOnExec = null;
 }
 
 function curl_setopt_array(CurlHandle $handle, array $options): bool {
@@ -17,6 +18,9 @@ function curl_setopt_array(CurlHandle $handle, array $options): bool {
 }
 
 function curl_exec(CurlHandle $handle): string|false {
+  if (CaptchaStub::$throwOnExec !== null) {
+    throw new \RuntimeException(CaptchaStub::$throwOnExec);
+  }
   CaptchaStub::$url = curl_getinfo($handle, CURLINFO_EFFECTIVE_URL);
   return CaptchaStub::$response;
 }

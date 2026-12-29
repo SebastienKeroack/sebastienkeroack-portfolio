@@ -328,4 +328,223 @@ describe('ContactEmail', function () {
       expect($admin->text)->toContain("Line 1\n\nLine 2");
     },
   );
+
+  it(
+    'redacts visitor PII and message payloads in public factory stack traces',
+    function (string $factory) {
+      $invalidDate = 'not-a-date';
+      $captured = captureExceptionTrace(static function () use (
+        $factory,
+        $invalidDate,
+      ): void {
+        ContactEmail::$factory(
+          'Visitor Secret Name',
+          'visitor-pii@example.test',
+          '+1-555-0199',
+          'Confidential Subject',
+          'Private message body',
+          $invalidDate,
+        );
+      });
+
+      expect($captured['exception'])->toBeInstanceOf(\TypeError::class);
+      $frame = $captured['trace'][0] ?? [];
+      expect($frame['class'] ?? null)->toBe(ContactEmail::class);
+      expect($frame['function'] ?? null)->toBe($factory);
+      for ($index = 0; $index < 5; $index++) {
+        expect($frame['args'][$index] ?? null)->toBeInstanceOf(
+          \SensitiveParameterValue::class,
+        );
+      }
+      expect($frame['args'][5] ?? null)->toBe('not-a-date');
+
+      $traceAsString = $captured['traceAsString'];
+      $traceDump = print_r($captured['trace'], true);
+      expect($traceAsString)
+        ->toContain('Object(SensitiveParameterValue)')
+        ->toContain("'not-a-date'");
+
+      $sensitiveValues = [
+        'Visitor Secret Name',
+        'visitor-pii@example.test',
+        '+1-555-0199',
+        'Confidential Subject',
+        'Private message body',
+      ];
+      foreach ($sensitiveValues as $sensitiveValue) {
+        expect($traceAsString)->not->toContain($sensitiveValue);
+        expect($traceDump)->not->toContain($sensitiveValue);
+      }
+    },
+  )->with(['adminNotification', 'senderConfirmation']);
+
+  it(
+    'redacts sensitive parameters across ContactEmail internal helper frames',
+    function (
+      string $method,
+      array $args,
+      array $sensitiveIndices,
+      array $sensitiveValues,
+    ) {
+      $reflection = new \ReflectionMethod(ContactEmail::class, $method);
+      $expectedNames = array_map(
+        static fn(int $index): string => $reflection
+          ->getParameters()
+          [$index]->getName(),
+        $sensitiveIndices,
+      );
+      $actualNames = [];
+      foreach ($reflection->getParameters() as $param) {
+        if ($param->getAttributes(\SensitiveParameter::class) !== []) {
+          $actualNames[] = $param->getName();
+        }
+      }
+      expect($actualNames)->toBe($expectedNames);
+
+      $captured = captureExceptionTrace(static function () use (
+        $method,
+        $reflection,
+        $args,
+      ): void {
+        $target =
+          $method === '__construct'
+            ? new \ReflectionClass(
+              ContactEmail::class,
+            )->newInstanceWithoutConstructor()
+            : null;
+        $reflection->invokeArgs($target, $args);
+      });
+
+      expect($captured['exception'])->toBeInstanceOf(\TypeError::class);
+      $frame = $captured['trace'][0] ?? [];
+      expect($frame['class'] ?? null)->toBe(ContactEmail::class);
+      expect($frame['function'] ?? null)->toBe($method);
+
+      foreach (array_keys($args) as $index) {
+        if (in_array($index, $sensitiveIndices, true)) {
+          expect($frame['args'][$index] ?? null)->toBeInstanceOf(
+            \SensitiveParameterValue::class,
+          );
+        } else {
+          expect($frame['args'][$index] ?? null)->not->toBeInstanceOf(
+            \SensitiveParameterValue::class,
+          );
+        }
+      }
+
+      $frameLine = strtok($captured['traceAsString'], "\n") ?: '';
+      $frameDump = print_r($frame, true);
+      expect($frameLine)->toContain('Object(SensitiveParameterValue)');
+      foreach ($sensitiveValues as $sensitiveValue) {
+        expect($frameLine)->not->toContain($sensitiveValue);
+        expect($frameDump)->not->toContain($sensitiveValue);
+      }
+    },
+  )->with([
+    '__construct' => [
+      '__construct',
+      ['pii-subject', '<p>pii-html</p>', ['pii-text']],
+      [0, 1, 2],
+      ['pii-subject', 'pii-html', 'pii-text'],
+    ],
+    'prepare' => [
+      'prepare',
+      [
+        'pii-name',
+        'pii-email@example.test',
+        '+1-555-0199',
+        'pii-subject',
+        'pii-message',
+        'bad-date',
+      ],
+      [0, 1, 2, 3, 4],
+      [
+        'pii-name',
+        'pii-email@example.test',
+        '+1-555-0199',
+        'pii-subject',
+        'pii-message',
+      ],
+    ],
+    'render' => [
+      'render',
+      [['bad-kind'], ['email' => 'pii-in'], ['body' => 'pii-spec']],
+      [1, 2],
+      ['pii-in', 'pii-spec'],
+    ],
+    'renderHtml' => [
+      'renderHtml',
+      [['email' => 'pii-in'], 'pii-spec-secret'],
+      [0, 1],
+      ['pii-in', 'pii-spec-secret'],
+    ],
+    'renderText' => [
+      'renderText',
+      [['email' => 'pii-in'], 'pii-spec-secret'],
+      [0, 1],
+      ['pii-in', 'pii-spec-secret'],
+    ],
+    'box' => [
+      'box',
+      ['em-panel', '#fff', '16px', ['pii-inner-secret']],
+      [3],
+      ['pii-inner-secret'],
+    ],
+    'p' => [
+      'p',
+      ['<p>pii-inner-html</p>', ['bad-style'], 'em-text'],
+      [0],
+      ['pii-inner-html'],
+    ],
+    'renderIntroRow' => [
+      'renderIntroRow',
+      ['pii-intro-secret'],
+      [0],
+      ['pii-intro-secret'],
+    ],
+    'renderMetaRow' => [
+      'renderMetaRow',
+      ['Summary', 'pii-rows-secret'],
+      [1],
+      ['pii-rows-secret'],
+    ],
+    'renderMessageRow' => [
+      'renderMessageRow',
+      ['Message', ['pii-message-secret']],
+      [1],
+      ['pii-message-secret'],
+    ],
+    'renderTailRow' => [
+      'renderTailRow',
+      [['email' => 'pii-reply-secret'], 'bad-signoff'],
+      [0],
+      ['pii-reply-secret'],
+    ],
+    'singleLine' => [
+      'singleLine',
+      [['pii-single-line']],
+      [0],
+      ['pii-single-line'],
+    ],
+    'normalizeBody' => [
+      'normalizeBody',
+      [['pii-body-secret']],
+      [0],
+      ['pii-body-secret'],
+    ],
+    'truncate' => [
+      'truncate',
+      ['pii-truncate-secret', 'not-an-int'],
+      [0],
+      ['pii-truncate-secret'],
+    ],
+    'mailtoUrl' => [
+      'mailtoUrl',
+      ['pii-email@example.test', ['pii-subject-secret']],
+      [0, 1],
+      ['pii-email@example.test', 'pii-subject-secret'],
+    ],
+    'telUrl' => ['telUrl', [['pii-tel-secret']], [0], ['pii-tel-secret']],
+    'esc' => ['esc', [['pii-esc-secret']], [0], ['pii-esc-secret']],
+  ]);
 });
