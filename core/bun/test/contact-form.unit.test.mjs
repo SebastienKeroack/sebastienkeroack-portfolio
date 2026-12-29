@@ -701,6 +701,7 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
     const manifest = await Bun.file(
       join(outDir, 'bun/public_html.manifest.json'),
     ).json();
+    const cls = (name) => manifest.css.classes[name];
     const builtContactCss = await Bun.file(
       join(
         outDir,
@@ -721,19 +722,20 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
       forcedColorsEnd === -1 ? undefined : forcedColorsEnd,
     );
     expect(forcedColorsTail).toContain(
-      '#contact-form>.contact-actions .verification-choice:not([hidden])',
+      `#contact-form>.${cls('contact-actions')} .${cls('verification-choice')}:not([hidden])`,
     );
     expect(forcedColorsTail).toContain(
-      '#contact-form>.contact-actions .verification-choice:not([hidden])>a',
+      `#contact-form>.${cls('contact-actions')} .${cls('verification-choice')}:not([hidden])>a`,
     );
     expect(forcedColorsTail).toContain(
-      '#contact-form>.contact-actions .verification-choice:not([hidden])>a:focus-visible',
+      `#contact-form>.${cls('contact-actions')} .${cls('verification-choice')}:not([hidden])>a:focus-visible`,
     );
 
     const mainCss = await Bun.file(
       join(outDir, 'public_html', manifest.assets['/assets/styles/main.css']),
     ).text();
     expect(mainCss).not.toContain('.contact-card');
+    expect(mainCss).not.toContain(`.${cls('contact-card')}{`);
     expect(mainCss).not.toContain('.contact-channels');
     expect(mainCss).not.toContain('#contact-form p a');
     expect(
@@ -783,23 +785,26 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
             formLabelledBy = el.getAttribute('aria-labelledby');
           },
         })
-        .on('form#contact-form .contact-subtitle', {
+        .on(`form#contact-form .${cls('contact-subtitle')}`, {
           element() {
             hasFormSubtitle = true;
           },
         })
-        .on('form#contact-form label .required-mark', {
+        .on(`form#contact-form label .${cls('required-mark')}`, {
           element() {
             requiredMarks++;
           },
         })
-        .on('form#contact-form label[for="contact-tel"] .field-optional', {
-          element() {
-            hasPhoneOptional = true;
-          },
-        })
         .on(
-          'form#contact-form .contact-actions .contact-verification .verification-choice',
+          `form#contact-form label[for="contact-tel"] .${cls('field-optional')}`,
+          {
+            element() {
+              hasPhoneOptional = true;
+            },
+          },
+        )
+        .on(
+          `form#contact-form .${cls('contact-actions')} .${cls('contact-verification')} .${cls('verification-choice')}`,
           {
             element() {
               hasVerificationInActions = true;
@@ -807,18 +812,21 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
           },
         )
         .on(
-          'form#contact-form .contact-actions .contact-verification .g-recaptcha',
+          `form#contact-form .${cls('contact-actions')} .${cls('contact-verification')} .g-recaptcha`,
           {
             element() {
               hasRecaptchaInActions = true;
             },
           },
         )
-        .on('form#contact-form .contact-actions button[type="submit"]', {
-          element() {
-            hasSubmitInActions = true;
+        .on(
+          `form#contact-form .${cls('contact-actions')} button[type="submit"]`,
+          {
+            element() {
+              hasSubmitInActions = true;
+            },
           },
-        })
+        )
         .on('form#contact-form fieldset', {
           element() {
             hasFieldset = true;
@@ -846,7 +854,7 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
             });
           },
         })
-        .on('form#contact-form .field-error[id]', {
+        .on(`form#contact-form .${cls('field-error')}[id]`, {
           element(el) {
             errors.add(el.getAttribute('id'));
             if (el.getAttribute('id') === 'contact-tel-error') {
@@ -862,8 +870,8 @@ test('built EN and FR contact pages use card architecture, valid patterns, and s
         })
         .transform(html);
 
-      expect(mainClass, lang).toBe('titled contact-page');
-      expect(formClass, lang).toBe('contact-card');
+      expect(mainClass, lang).toBe(`${cls('titled')} ${cls('contact-page')}`);
+      expect(formClass, lang).toBe(cls('contact-card'));
       expect(formLabelledBy, lang).toBe('contact-form-title');
       expect(hasFormSubtitle, `${lang} omits required subtitle`).toBe(false);
       expect(html, lang).not.toContain('Fields marked');

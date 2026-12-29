@@ -10,6 +10,13 @@ import {
   sep,
 } from 'node:path';
 import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
+import {
+  createCssObfuscator,
+  rewriteClassAttr,
+  rewriteCss,
+  rewriteJs,
+  rewriteStyleAttr,
+} from './obfuscate-css.mjs';
 import { buildVersion } from './version.mjs';
 
 const siteOrigin = 'https://sebastienkeroack.com';
@@ -43,6 +50,8 @@ const bundleEntries = new Map([
   ['.js', ['kind', 'entry-point']],
   ['.mjs', ['kind', 'entry-point']],
 ]);
+const inlineScriptSelector =
+  'script:not([src]):not([type]), script[type="module"]:not([src]), script[type="text/javascript"]:not([src])';
 const inlineScript = new Bun.Transpiler({
   loader: 'js',
   minifyIdentifiers: true,
@@ -156,38 +165,183 @@ async function renderPage(src, pathname, asset, options) {
     });
 
     let script = '';
-    rewriter.on(
-      'script:not([src]):not([type]), script[type="module"]:not([src]), script[type="text/javascript"]:not([src])',
-      {
-        async text(chunk) {
-          script += chunk.text;
+    rewriter.on(inlineScriptSelector, {
+      async text(chunk) {
+        script += chunk.text;
+        if (!chunk.lastInTextNode) {
+          chunk.remove();
+          return;
+        }
+        const source = script.trim();
+        script = '';
+        if (!source) return;
+        let code = inlineScript.transformSync(source);
+        for (const { path } of inlineScript.scanImports(code)) {
+          const rewritten = await rewriteUrl(path);
+          if (rewritten !== path)
+            code = code.replaceAll(
+              JSON.stringify(path),
+              JSON.stringify(rewritten),
+            );
+        }
+        chunk.replace(
+          code.replace(/<\/script/gi, (tag) => tag.replace('/', '\\/')),
+          { html: true },
+        );
+      },
+    });
+  }
+
+  const html = await rewriter.transform(new Response(Bun.file(path))).text();
+  return { html, references: [...references] };
+}
+
+function remapBundledUrl(value, finalAssetUrls) {
+  if (!value || (!value.startsWith('/') && !value.startsWith(siteOrigin + '/')))
+    return value;
+  const url = new URL(value, siteOrigin);
+  if (url.origin !== siteOrigin) return value;
+  const mapped = finalAssetUrls.get(url.pathname);
+  if (!mapped) return value;
+  const prefix = value.startsWith('/') ? '' : url.origin;
+  return prefix + mapped + url.search + url.hash;
+}
+
+function scanPageHooks(html, { php }) {
+  const styles = [];
+  const scripts = [];
+  const classAttrs = [];
+  const styleAttrs = [];
+  const rewriter = new globalThis.HTMLRewriter()
+    .on('[class]', {
+      element(element) {
+        const value = element.getAttribute('class');
+        if (value) classAttrs.push(value);
+      },
+    })
+    .on('[style]', {
+      element(element) {
+        const value = element.getAttribute('style');
+        if (value) styleAttrs.push(value);
+      },
+    });
+
+  if (!php) {
+    let styleText = '';
+    rewriter.on('style', {
+      text(chunk) {
+        styleText += chunk.text;
+        if (!chunk.lastInTextNode) return;
+        if (styleText.trim()) styles.push(styleText);
+        styleText = '';
+      },
+    });
+
+    let scriptText = '';
+    rewriter.on(inlineScriptSelector, {
+      text(chunk) {
+        scriptText += chunk.text;
+        if (!chunk.lastInTextNode) return;
+        if (scriptText.trim()) scripts.push(scriptText);
+        scriptText = '';
+      },
+    });
+  }
+
+  rewriter.transform(html);
+  return { styles, scripts, classAttrs, styleAttrs };
+}
+
+function finalizePageHtml(html, { php, finalAssetUrls, cssMap }) {
+  const rewriter = new globalThis.HTMLRewriter();
+
+  for (const [selector, attribute] of Object.entries(assetAttributes))
+    rewriter.on(selector, {
+      element(element) {
+        if (element.removed) return;
+        const value = element.getAttribute(attribute);
+        const rewritten = remapBundledUrl(value, finalAssetUrls);
+        if (rewritten !== value) element.setAttribute(attribute, rewritten);
+      },
+    });
+
+  if (cssMap.classes.size > 0)
+    rewriter.on('[class]', {
+      element(element) {
+        const value = element.getAttribute('class');
+        const rewritten = rewriteClassAttr(value, cssMap);
+        if (rewritten !== value) element.setAttribute('class', rewritten);
+      },
+    });
+
+  if (cssMap.vars.size > 0 || cssMap.keyframes.size > 0)
+    rewriter.on('[style]', {
+      element(element) {
+        const value = element.getAttribute('style');
+        const rewritten = rewriteStyleAttr(value, cssMap);
+        if (rewritten !== value) element.setAttribute('style', rewritten);
+      },
+    });
+
+  if (!php) {
+    if (cssMap.hasAny) {
+      let styleText = '';
+      rewriter.on('style', {
+        text(chunk) {
+          styleText += chunk.text;
           if (!chunk.lastInTextNode) {
             chunk.remove();
             return;
           }
-          const source = script.trim();
-          script = '';
-          if (!source) return;
-          let code = inlineScript.transformSync(source);
-          for (const { path } of inlineScript.scanImports(code)) {
-            const rewritten = await rewriteUrl(path);
-            if (rewritten !== path)
-              code = code.replaceAll(
-                JSON.stringify(path),
-                JSON.stringify(rewritten),
-              );
+          const source = styleText;
+          styleText = '';
+          if (!source.trim()) return;
+          const rewritten = rewriteCss(source, cssMap);
+          chunk.replace(
+            rewritten.replace(/<\/style/gi, (tag) => tag.replace('/', '\\/')),
+            { html: true },
+          );
+        },
+      });
+    }
+
+    if (
+      finalAssetUrls.size > 0 ||
+      cssMap.classes.size > 0 ||
+      cssMap.vars.size > 0
+    ) {
+      let scriptText = '';
+      rewriter.on(inlineScriptSelector, {
+        text(chunk) {
+          scriptText += chunk.text;
+          if (!chunk.lastInTextNode) {
+            chunk.remove();
+            return;
+          }
+          const source = scriptText;
+          scriptText = '';
+          if (!source.trim()) return;
+          let code = rewriteJs(source, cssMap);
+          if (finalAssetUrls.size > 0) {
+            for (const { path } of inlineScript.scanImports(code)) {
+              const rewritten = remapBundledUrl(path, finalAssetUrls);
+              if (rewritten !== path)
+                code = code.replaceAll(
+                  JSON.stringify(path),
+                  JSON.stringify(rewritten),
+                );
+            }
           }
           chunk.replace(
             code.replace(/<\/script/gi, (tag) => tag.replace('/', '\\/')),
             { html: true },
           );
         },
-      },
-    );
+      });
+    }
   }
 
-  const html = await rewriter.transform(new Response(Bun.file(path))).text();
-  return { html, references: [...references] };
+  return rewriter.transform(html);
 }
 
 function escapeRegex(value) {
@@ -410,6 +564,7 @@ export async function bundle(
   const candidate = join(work, 'site');
   const manifest = { version, pages: {}, assets: {} };
   const published = new Map();
+  const bundledAssets = new Map();
   const pageOutputs = new Set();
 
   function asset(pathname) {
@@ -446,16 +601,20 @@ export async function bundle(
       const { outputs } = await Bun.build({
         entrypoints: [file],
         root: src,
-        outdir: candidate,
         target: 'browser',
         minify: true,
         naming: '[dir]/[hash].min.[ext]',
         publicPath: '/',
         plugins: [externalImages],
+        write: false,
       });
       const [attribute, value] = output;
       const entry = outputs.find((artifact) => artifact[attribute] === value);
-      return sitePath(candidate, entry.path);
+      bundledAssets.set(pathname, {
+        ext: extname(entry.path),
+        code: await entry.text(),
+      });
+      return pathname;
     }
 
     const input = Bun.file(file);
@@ -495,15 +654,74 @@ export async function bundle(
       Promise.all(
         pageEntries.map(async ([pathname, output]) => {
           const page = await renderPage(src, pathname, asset, options);
-          await Bun.write(join(candidate, output), page.html);
-          return [pathname, { output, assets: page.references }];
+          return [pathname, output, page];
         }),
       ),
     ]);
-    for (const [pathname, entry] of renderedPages)
-      manifest.pages[pathname] = entry;
+
+    const bundledPaths = Array.from(bundledAssets.keys()).sort();
+    const obfuscator = createCssObfuscator();
+    const scannedPages = renderedPages.map(([pathname, , page]) =>
+      scanPageHooks(page.html, { php: extname(pathname) === '.php' }),
+    );
+    for (const pathname of bundledPaths) {
+      const entry = bundledAssets.get(pathname);
+      if (entry.ext === '.css') obfuscator.collectCss(entry.code);
+    }
+    for (const { styles } of scannedPages)
+      for (const style of styles) obfuscator.collectCss(style);
+    for (const pathname of bundledPaths) {
+      const entry = bundledAssets.get(pathname);
+      if (entry.ext !== '.css') obfuscator.collectJs(entry.code);
+    }
+    for (const { scripts } of scannedPages)
+      for (const script of scripts) obfuscator.collectJs(script);
+    for (const { styleAttrs } of scannedPages)
+      for (const style of styleAttrs) obfuscator.collectStyleAttr(style);
+    for (const { classAttrs } of scannedPages)
+      for (const classAttr of classAttrs)
+        obfuscator.collectHtmlClasses(classAttr);
+    const cssMap = obfuscator.finalize();
+
+    const finalAssetUrls = new Map();
+    await Promise.all(
+      bundledPaths.map(async (pathname) => {
+        const entry = bundledAssets.get(pathname);
+        const rewritten =
+          entry.ext === '.css' ?
+            rewriteCss(entry.code, cssMap)
+          : rewriteJs(entry.code, cssMap);
+        const bytes = Buffer.from(rewritten);
+        const hash = Bun.CryptoHasher.hash('sha256', bytes, 'hex').slice(0, 8);
+        const built = posix.join(
+          posix.dirname(pathname),
+          `${hash}.min${entry.ext}`,
+        );
+        await Bun.write(join(candidate, built), bytes);
+        finalAssetUrls.set(pathname, built);
+      }),
+    );
+
+    await Promise.all(
+      renderedPages.map(async ([pathname, output, page]) => {
+        const html =
+          finalAssetUrls.size > 0 || cssMap.hasAny ?
+            finalizePageHtml(page.html, {
+              php: extname(pathname) === '.php',
+              finalAssetUrls,
+              cssMap,
+            })
+          : page.html;
+        await Bun.write(join(candidate, output), html);
+      }),
+    );
+
+    for (const [pathname, output, page] of renderedPages)
+      manifest.pages[pathname] = { output, assets: page.references };
     for (const pathname of Array.from(published.keys()).sort())
-      manifest.assets[pathname] = await published.get(pathname);
+      manifest.assets[pathname] =
+        finalAssetUrls.get(pathname) ?? (await published.get(pathname));
+    manifest.css = cssMap.toManifest();
 
     const stagedCompressed = join(work, 'compressed');
     await emitPrecompressed(candidate, manifest, stagedCompressed);

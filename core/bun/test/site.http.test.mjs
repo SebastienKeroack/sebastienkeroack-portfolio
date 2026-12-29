@@ -297,12 +297,12 @@ describe.skipIf(!base)('the portfolio frontend', () => {
       const stylesheets = [];
       let separateIconCount = 0;
       new globalThis.HTMLRewriter()
-        .on('.project-container > ul [role="img"]', {
+        .on('main > div > ul [role="img"]', {
           element(icon) {
             labels.add(icon.getAttribute('aria-label'));
           },
         })
-        .on('.project-container > ul img', {
+        .on('main > div > ul img', {
           element() {
             separateIconCount++;
           },
@@ -374,7 +374,7 @@ describe.skipIf(!base)('the portfolio frontend', () => {
       const page = await fetch(new URL(`/${lang}/projects/`, base));
       const covers = [];
       new globalThis.HTMLRewriter()
-        .on('.project-container img', {
+        .on('main > div img', {
           element(image) {
             covers.push({
               loading: image.getAttribute('loading'),

@@ -118,7 +118,10 @@ test('cookie-choices.css shares global glass surface tokens and bundled main.css
       join(work, 'public_html', mainCssPath),
     ).text();
 
-    expect(bundledCss).toContain('backdrop-filter:var(--glass-filter)');
+    expect(bundledCss).toContain(
+      `backdrop-filter:var(${manifest.css.vars['--glass-filter']})`,
+    );
+    expect(bundledCss).not.toContain('--glass-filter');
     expect(bundledCss).toContain('prefers-reduced-transparency:reduce');
     expect(bundledCss).toContain('forced-colors:active');
     expect(bundledCss).toContain('header:before');

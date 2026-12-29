@@ -61,7 +61,8 @@ function srcsetUrls(value) {
   return urls;
 }
 
-function inspectHtml(html) {
+function inspectHtml(html, cssClasses = {}) {
+  const cls = (name) => cssClasses[name] ?? name;
   const tags = new Set();
   const headings = { h1: new Set(), h2: new Set() };
   const assets = new Set();
@@ -220,7 +221,7 @@ function inspectHtml(html) {
         hasDataSiteVersion = true;
       },
     })
-    .on('footer .footer-meta .site-version', {
+    .on(`footer .${cls('footer-meta')} .${cls('site-version')}`, {
       element(element) {
         const entry = {
           title: element.getAttribute('title'),
@@ -314,9 +315,10 @@ describe('built site output', () => {
         expect(file.size, icon).toBeGreaterThan(0);
       }
 
+      const cls = (name) => manifest.css.classes[name];
       for (const [name, lang, heading] of pages) {
         const html = await Bun.file(join(site, name)).text();
-        const page = inspectHtml(html);
+        const page = inspectHtml(html, manifest.css.classes);
 
         expect(page.language, name).toBe(lang);
         expect(page.unresolvedInclude, name).toBe(false);
@@ -462,9 +464,12 @@ describe('built site output', () => {
           expect(html.match(/rel="stylesheet"/g), name).toHaveLength(1);
 
         if (name.endsWith('/cookies/cookies.html')) {
-          expect(html, name).toContain('class="titled cookie-policy"');
-          expect(html, name).toContain('class="favicon"');
-          expect(html, name).toContain('class="cookie-policy-card"');
+          expect(html, name).toContain(
+            `class="${cls('titled')} ${cls('cookie-policy')}"`,
+          );
+          expect(html, name).toContain(`class="${cls('favicon')}"`);
+          expect(html, name).toContain(`class="${cls('cookie-policy-card')}"`);
+          expect(html, name).not.toContain('cookie-policy-card');
         }
 
         if (name.endsWith('/contact/contact.html')) {
@@ -479,7 +484,8 @@ describe('built site output', () => {
       expect(css).toContain('clip-path:inset(50%)');
       expect(css).toContain('#header-nav-state:focus-visible');
       expect(css).toContain('label[for=userlang]');
-      expect(css).toContain('.site-version');
+      expect(css).toContain(`.${cls('site-version')}`);
+      expect(css).not.toContain('.site-version');
       expect(css).not.toContain('data-site-version');
     } finally {
       await rm(work, { recursive: true, force: true });
@@ -502,18 +508,19 @@ describe('built site output', () => {
       expect(manifest.version).toBe(expectedVersion);
 
       const site = join(work, 'public_html');
+      const cls = (name) => manifest.css.classes[name];
       for (const [name, , heading] of pages) {
         const html = await Bun.file(join(site, name)).text();
-        const page = inspectHtml(html);
+        const page = inspectHtml(html, manifest.css.classes);
         expect(page.hasDataSiteVersion, name).toBe(false);
         if (heading) {
           expect(page.siteVersions, name).toEqual([
             { title: expectedVersion, text: expectedRelease },
           ]);
           const footer = html.slice(html.indexOf('<footer>'));
-          const cookieIdx = footer.indexOf('class="cookie-links"');
-          const separatorIdx = footer.indexOf('class="h-separator"');
-          const metaIdx = footer.indexOf('class="footer-meta"');
+          const cookieIdx = footer.indexOf(`class="${cls('cookie-links')}"`);
+          const separatorIdx = footer.indexOf(`class="${cls('h-separator')}"`);
+          const metaIdx = footer.indexOf(`class="${cls('footer-meta')}"`);
           expect(cookieIdx, name).toBeGreaterThan(-1);
           expect(cookieIdx, name).toBeLessThan(separatorIdx);
           expect(separatorIdx, name).toBeLessThan(metaIdx);

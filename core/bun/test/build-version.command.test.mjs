@@ -66,6 +66,7 @@ test('records the release and source revision without rewriting the inputs', asy
     for (const source of [
       'core/bun/src/build.mjs',
       'core/bun/src/internal/bundle.mjs',
+      'core/bun/src/internal/obfuscate-css.mjs',
       'core/bun/src/internal/version.mjs',
     ]) {
       await Bun.write(join(root, source), Bun.file(join(project, source)));

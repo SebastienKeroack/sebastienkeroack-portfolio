@@ -352,6 +352,10 @@ test('cookies policy pages match sibling titled layout and include all four priv
   try {
     const outDir = join(work, 'site');
     await bundle(join(root, 'core/public_html'), outDir);
+    const manifest = await Bun.file(
+      join(outDir, 'bun/public_html.manifest.json'),
+    ).json();
+    const cls = (name) => manifest.css.classes[name];
 
     for (const lang of ['en', 'fr']) {
       const source = await Bun.file(
@@ -375,12 +379,12 @@ test('cookies policy pages match sibling titled layout and include all four priv
             mainClass = element.getAttribute('class');
           },
         })
-        .on('main.titled > div > .favicon', {
+        .on(`main.${cls('titled')} > div > .${cls('favicon')}`, {
           element() {
             hasFavicon = true;
           },
         })
-        .on('main .cookie-intro', {
+        .on(`main .${cls('cookie-intro')}`, {
           element() {
             hasIntro = true;
           },
@@ -390,19 +394,19 @@ test('cookies policy pages match sibling titled layout and include all four priv
             hasNoscript = true;
           },
         })
-        .on('main article.cookie-policy-card', {
+        .on(`main article.${cls('cookie-policy-card')}`, {
           element() {
             hasPolicyCard = true;
           },
         })
-        .on('article.cookie-policy-card > section', {
+        .on(`article.${cls('cookie-policy-card')} > section`, {
           element() {
             sectionCount++;
           },
         })
         .transform(html);
 
-      expect(mainClass, lang).toBe('titled cookie-policy');
+      expect(mainClass, lang).toBe(`${cls('titled')} ${cls('cookie-policy')}`);
       expect(hasFavicon, lang).toBe(true);
       expect(hasIntro, lang).toBe(true);
       expect(hasNoscript, lang).toBe(true);
