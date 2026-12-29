@@ -157,7 +157,7 @@ test('fingerprints the bytes actually published when an asset changes during the
   }
 });
 
-test('builds contact affordances and assets for the selected profile', async () => {
+test('publishes contact form assets, PHP endpoints, and runtime/contact.json', async () => {
   await mkdir(scratch, { recursive: true });
   const work = await mkdtemp(join(scratch, 'contact-'));
   const src = join(work, 'public_html');
@@ -167,56 +167,29 @@ test('builds contact affordances and assets for the selected profile', async () 
   try {
     await Bun.write(
       join(src, 'en', 'contact.shtml'),
-      '<!--#include virtual="/en/_contact-{profile}.html"-->',
+      '<!--#include virtual="/en/_contact.html"-->',
     );
     await Bun.write(
-      join(src, 'en', '_contact-%7Bprofile%7D.html'),
-      '<form id="contact-form"></form>',
-    );
-    await Bun.write(
-      join(src, 'en', '_contact-static.html'),
-      '<p id="contact-details">Links</p>',
-    );
-    await Bun.write(
-      join(src, 'en', '_contact-full.html'),
+      join(src, 'en', '_contact.html'),
       '<form id="contact-form"></form>' +
         '<script type="module" src="/assets/contact.mjs"></script>',
     );
-
+    await Bun.write(script, 'console.log("contact");');
     await Bun.write(join(src, 'en', 'submit.php'), '<?php echo 1;');
     const php = Bun.file(join(out, 'public_html', 'en', 'submit.php'));
     const runtimeConfig = Bun.file(join(out, 'runtime', 'contact.json'));
 
-    // The frontend controller does not belong to the static build's asset graph.
-    await bundle(src, out, { profile: 'static' });
-    expect((await page.text()).trim()).toBe(
-      '<p id="contact-details">Links</p>',
-    );
-    expect(await php.exists()).toBe(false);
-    expect(await runtimeConfig.exists()).toBe(false);
-
-    await Bun.write(script, 'console.log("contact");');
-    await bundle(src, out, { profile: 'full' });
+    await bundle(src, out);
     expect(await runtimeConfig.text()).toBe('{"recaptchaSiteKey":""}\n');
 
-    await bundle(src, out, {
-      profile: 'full',
-      recaptchaSiteKey: 'public-fixture',
-    });
+    await bundle(src, out, { recaptchaSiteKey: 'public-fixture' });
     const html = await page.text();
     expect(html).not.toContain('data-recaptcha-site-key');
     expect(html).not.toContain('public-fixture');
     expect(html).toMatch(/src="\/assets\/[a-z0-9]+\.min\.js"/);
-    expect(html).not.toContain('contact-details');
     expect(await php.exists()).toBe(true);
     expect(await runtimeConfig.text()).toBe(
       '{"recaptchaSiteKey":"public-fixture"}\n',
-    );
-
-    await bundle(src, out, { profile: 'static' });
-    expect(await runtimeConfig.exists()).toBe(false);
-    await expect(bundle(src, out, { profile: 'typo' })).rejects.toThrow(
-      'Unknown site profile',
     );
   } finally {
     await rm(work, { recursive: true, force: true });
@@ -389,7 +362,7 @@ test('emits Brotli and gzip pre-compressed assets and sorted Lighttpd config', a
     );
     await Bun.write(join(src, 'favicon-tiny.svg'), '<svg/>');
 
-    await bundle(src, out, { profile: 'static' });
+    await bundle(src, out);
 
     const manifest = await Bun.file(
       join(out, 'bun', 'public_html.manifest.json'),
@@ -493,7 +466,7 @@ test('rejects concurrent mutual SSI include cycles instead of deadlocking', asyn
   }
 });
 
-test('injects the release and build version into [data-site-version] across profiles and SSI fragments', async () => {
+test('injects the release and build version into [data-site-version] across SSI fragments', async () => {
   await mkdir(scratch, { recursive: true });
   const work = await mkdtemp(join(scratch, 'site-version-'));
   const src = join(work, 'public_html');
@@ -520,26 +493,24 @@ test('injects the release and build version into [data-site-version] across prof
     if (revision === undefined) delete Bun.env.PROJECT_GIT_OID;
     else Bun.env.PROJECT_GIT_OID = revision;
 
-    for (const profile of ['full', 'static']) {
-      const built = await bundle(src, out, { profile, versionPath });
-      expect(built, profile).toBe(expectedVersion);
+    const built = await bundle(src, out, { versionPath });
+    expect(built).toBe(expectedVersion);
 
-      const enHtml = await Bun.file(join(site, 'en', 'index.html')).text();
-      const frHtml = await Bun.file(join(site, 'fr', 'index.html')).text();
-      for (const [label, html] of [
-        [`${profile} en`, enHtml],
-        [`${profile} fr`, frHtml],
-      ]) {
-        expect(html, label).not.toContain('data-site-version');
-        expect(html, label).toContain(
-          `<small class="site-version" title="${expectedVersion}">${expectedRelease}</small>`,
-        );
-      }
-      expect(enHtml, profile).toContain(
-        `<span class="badge" title="${expectedVersion}">${expectedRelease}</span>`,
+    const enHtml = await Bun.file(join(site, 'en', 'index.html')).text();
+    const frHtml = await Bun.file(join(site, 'fr', 'index.html')).text();
+    for (const [label, html] of [
+      ['en', enHtml],
+      ['fr', frHtml],
+    ]) {
+      expect(html, label).not.toContain('data-site-version');
+      expect(html, label).toContain(
+        `<small class="site-version" title="${expectedVersion}">${expectedRelease}</small>`,
       );
-      expect(enHtml, profile).not.toContain('>dev<');
     }
+    expect(enHtml).toContain(
+      `<span class="badge" title="${expectedVersion}">${expectedRelease}</span>`,
+    );
+    expect(enHtml).not.toContain('>dev<');
   }
 
   try {

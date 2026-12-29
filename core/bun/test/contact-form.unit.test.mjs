@@ -672,28 +672,40 @@ test('syncs ARIA validity, strips indented error icons, announces iframe feedbac
   expect(failedConfig.announcer.textContent).toBe('Try again.');
 });
 
-test('built EN and FR contact pages share card architecture, deduplicated SVG symbols, valid patterns, and scoped CSS', async () => {
+test('built EN and FR contact pages use card architecture, valid patterns, and scoped CSS', async () => {
   await mkdir(scratch, { recursive: true });
   const work = await mkdtemp(join(scratch, 'contact-pages-'));
   try {
-    const fullDir = join(work, 'full');
-    const staticDir = join(work, 'static');
-    await Promise.all([
-      bundleSite(join(root, 'core/public_html'), fullDir, { profile: 'full' }),
-      bundleSite(join(root, 'core/public_html'), staticDir, {
-        profile: 'static',
-      }),
-    ]);
+    for (const removed of [
+      'core/public_html/_contact-styles-static.html',
+      'core/public_html/_contact-styles-full.html',
+      'core/public_html/assets/styles/components/contact-static.css',
+      'core/public_html/en/contact/_contact-static.html',
+      'core/public_html/en/contact/_contact-full.html',
+      'core/public_html/fr/contact/_contact-static.html',
+      'core/public_html/fr/contact/_contact-full.html',
+    ])
+      expect(await Bun.file(join(root, removed)).exists(), removed).toBe(false);
+    for (const expected of [
+      'core/public_html/_contact-styles.html',
+      'core/public_html/en/contact/_contact.html',
+      'core/public_html/fr/contact/_contact.html',
+    ])
+      expect(await Bun.file(join(root, expected)).exists(), expected).toBe(
+        true,
+      );
 
-    const [fullManifest, staticManifest] = await Promise.all([
-      Bun.file(join(fullDir, 'bun/public_html.manifest.json')).json(),
-      Bun.file(join(staticDir, 'bun/public_html.manifest.json')).json(),
-    ]);
+    const outDir = join(work, 'site');
+    await bundleSite(join(root, 'core/public_html'), outDir);
+
+    const manifest = await Bun.file(
+      join(outDir, 'bun/public_html.manifest.json'),
+    ).json();
     const builtContactCss = await Bun.file(
       join(
-        fullDir,
+        outDir,
         'public_html',
-        fullManifest.assets['/assets/styles/components/contact.css'],
+        manifest.assets['/assets/styles/components/contact.css'],
       ),
     ).text();
     const forcedColorsStart = builtContactCss.lastIndexOf(
@@ -719,31 +731,30 @@ test('built EN and FR contact pages share card architecture, deduplicated SVG sy
     );
 
     const mainCss = await Bun.file(
-      join(
-        staticDir,
-        'public_html',
-        staticManifest.assets['/assets/styles/main.css'],
-      ),
+      join(outDir, 'public_html', manifest.assets['/assets/styles/main.css']),
     ).text();
     expect(mainCss).not.toContain('.contact-card');
     expect(mainCss).not.toContain('.contact-channels');
     expect(mainCss).not.toContain('#contact-form p a');
     expect(
-      staticManifest.assets['/assets/styles/components/contact.css'],
-    ).toBeUndefined();
-    expect(
-      staticManifest.assets['/assets/styles/components/contact-static.css'],
+      manifest.assets['/assets/styles/components/contact.css'],
     ).toBeDefined();
+    expect(
+      manifest.assets['/assets/styles/components/contact-static.css'],
+    ).toBeUndefined();
 
     for (const lang of ['en', 'fr']) {
-      const fullHtml = await Bun.file(
-        join(fullDir, 'public_html', lang, 'contact/contact.html'),
+      const contactSource = await Bun.file(
+        join(root, 'core/public_html', lang, 'contact/contact.shtml'),
       ).text();
-      expect(fullHtml.match(/rel="stylesheet"/g), `full ${lang}`).toHaveLength(
-        2,
-      );
+      expect(contactSource, lang).not.toContain('{profile}');
 
-      let fullMainClass = null;
+      const html = await Bun.file(
+        join(outDir, 'public_html', lang, 'contact/contact.html'),
+      ).text();
+      expect(html.match(/rel="stylesheet"/g), lang).toHaveLength(2);
+
+      let mainClass = null;
       let formClass = null;
       let formLabelledBy = null;
       let hasFieldset = false;
@@ -763,7 +774,7 @@ test('built EN and FR contact pages share card architecture, deduplicated SVG sy
       new globalThis.HTMLRewriter()
         .on('main', {
           element(el) {
-            fullMainClass = el.getAttribute('class');
+            mainClass = el.getAttribute('class');
           },
         })
         .on('form#contact-form', {
@@ -849,124 +860,47 @@ test('built EN and FR contact pages share card architecture, deduplicated SVG sy
             if (inTelError) telErrorText += chunk.text;
           },
         })
-        .transform(fullHtml);
+        .transform(html);
 
-      expect(fullMainClass, `full ${lang}`).toBe('titled contact-page');
-      expect(formClass, `full ${lang}`).toBe('contact-card');
-      expect(formLabelledBy, `full ${lang}`).toBe('contact-form-title');
-      expect(hasFormSubtitle, `full ${lang} omits required subtitle`).toBe(
-        false,
-      );
-      expect(fullHtml, `full ${lang}`).not.toContain('Fields marked');
-      expect(fullHtml, `full ${lang}`).not.toContain('Les champs marqués');
-      expect(requiredMarks, `full ${lang} required field marks`).toBe(4);
-      expect(hasPhoneOptional, `full ${lang} phone optional cue`).toBe(true);
+      expect(mainClass, lang).toBe('titled contact-page');
+      expect(formClass, lang).toBe('contact-card');
+      expect(formLabelledBy, lang).toBe('contact-form-title');
+      expect(hasFormSubtitle, `${lang} omits required subtitle`).toBe(false);
+      expect(html, lang).not.toContain('Fields marked');
+      expect(html, lang).not.toContain('Les champs marqués');
+      expect(requiredMarks, `${lang} required field marks`).toBe(4);
+      expect(hasPhoneOptional, `${lang} phone optional cue`).toBe(true);
       expect(
         hasVerificationInActions,
-        `full ${lang} verification-choice co-located in contact-actions`,
+        `${lang} verification-choice co-located in contact-actions`,
       ).toBe(true);
       expect(
         hasRecaptchaInActions,
-        `full ${lang} g-recaptcha co-located in contact-actions`,
+        `${lang} g-recaptcha co-located in contact-actions`,
       ).toBe(true);
       expect(
         hasSubmitInActions,
-        `full ${lang} submit button inside contact-actions`,
+        `${lang} submit button inside contact-actions`,
       ).toBe(true);
-      expect(hasFieldset, `full ${lang}`).toBe(false);
-      expect(hasAnnouncer, `full ${lang}`).toBe(true);
+      expect(hasFieldset, lang).toBe(false);
+      expect(hasAnnouncer, lang).toBe(true);
       for (const name of ['name', 'email', 'tel', 'subject', 'message']) {
         const ctrl = controls.get(name);
-        expect(ctrl, `full ${lang} ${name}`).toBeDefined();
-        expect(labels.has(ctrl.id), `full ${lang} label for ${name}`).toBe(
-          true,
-        );
-        expect(errors.has(ctrl.error), `full ${lang} error for ${name}`).toBe(
-          true,
-        );
+        expect(ctrl, `${lang} ${name}`).toBeDefined();
+        expect(labels.has(ctrl.id), `${lang} label for ${name}`).toBe(true);
+        expect(errors.has(ctrl.error), `${lang} error for ${name}`).toBe(true);
       }
-      expect(controls.get('email').inputmode, `full ${lang}`).toBe('email');
-      expect(controls.get('email').autocomplete, `full ${lang}`).toBe('email');
-      expect(controls.get('tel').inputmode, `full ${lang}`).toBe('tel');
-      expect(controls.get('name').enterkeyhint, `full ${lang}`).toBe('next');
+      expect(controls.get('email').inputmode, lang).toBe('email');
+      expect(controls.get('email').autocomplete, lang).toBe('email');
+      expect(controls.get('tel').inputmode, lang).toBe('tel');
+      expect(controls.get('name').enterkeyhint, lang).toBe('next');
 
       const telRe = new RegExp(`^(?:${controls.get('tel').pattern})$`, 'v');
-      expect(telRe.test(''), `full ${lang} empty tel`).toBe(true);
-      expect(telRe.test('+1 (514) 555.0199'), `full ${lang} valid tel`).toBe(
-        true,
-      );
-      expect(telRe.test('555-CALL'), `full ${lang} alpha tel`).toBe(false);
-      expect(telRe.test('123\n456'), `full ${lang} newline tel`).toBe(false);
-      expect(telErrorText, `full ${lang} tel hint mentions dot`).toContain('.');
-
-      const staticHtml = await Bun.file(
-        join(staticDir, 'public_html', lang, 'contact/contact.html'),
-      ).text();
-      expect(
-        staticHtml.match(/rel="stylesheet"/g),
-        `static ${lang}`,
-      ).toHaveLength(2);
-
-      let staticMainClass = null;
-      let detailsTag = null;
-      let detailsClass = null;
-      let detailsLabelledBy = null;
-      const channelLinks = [];
-      const useRefs = [];
-      const symbolIds = new Set();
-      let inlineChannelPaths = 0;
-      let hasFooterAnchor = false;
-
-      new globalThis.HTMLRewriter()
-        .on('main', {
-          element(el) {
-            staticMainClass = el.getAttribute('class');
-          },
-        })
-        .on('#contact-details', {
-          element(el) {
-            detailsTag = el.tagName.toLowerCase();
-            detailsClass = el.getAttribute('class');
-            detailsLabelledBy = el.getAttribute('aria-labelledby');
-          },
-        })
-        .on('#contact-details .contact-channels a', {
-          element(el) {
-            channelLinks.push(el.getAttribute('href'));
-          },
-        })
-        .on('#contact-details .contact-channels use[href]', {
-          element(el) {
-            useRefs.push(el.getAttribute('href').replace(/^#/, ''));
-          },
-        })
-        .on('#contact-details .contact-channels path', {
-          element() {
-            inlineChannelPaths++;
-          },
-        })
-        .on('footer symbol[id]', {
-          element(el) {
-            symbolIds.add(el.getAttribute('id'));
-          },
-        })
-        .on('#contact-details a[href="#social-links"]', {
-          element() {
-            hasFooterAnchor = true;
-          },
-        })
-        .transform(staticHtml);
-
-      expect(staticMainClass, `static ${lang}`).toBe('titled contact-page');
-      expect(detailsTag, `static ${lang}`).toBe('section');
-      expect(detailsClass, `static ${lang}`).toBe('contact-card');
-      expect(detailsLabelledBy, `static ${lang}`).toBe('contact-details-title');
-      expect(channelLinks, `static ${lang}`).toHaveLength(4);
-      expect(inlineChannelPaths, `static ${lang} deduplicated SVGs`).toBe(0);
-      expect(useRefs, `static ${lang} SVG use refs`).toHaveLength(4);
-      for (const ref of useRefs)
-        expect(symbolIds.has(ref), `static ${lang} symbol #${ref}`).toBe(true);
-      expect(hasFooterAnchor, `static ${lang}`).toBe(true);
+      expect(telRe.test(''), `${lang} empty tel`).toBe(true);
+      expect(telRe.test('+1 (514) 555.0199'), `${lang} valid tel`).toBe(true);
+      expect(telRe.test('555-CALL'), `${lang} alpha tel`).toBe(false);
+      expect(telRe.test('123\n456'), `${lang} newline tel`).toBe(false);
+      expect(telErrorText, `${lang} tel hint mentions dot`).toContain('.');
     }
   } finally {
     await rm(work, { recursive: true, force: true });
@@ -975,18 +909,17 @@ test('built EN and FR contact pages share card architecture, deduplicated SVG sy
 
 test('contact and cookie stylesheets preserve behavioral CSS invariants without regressions', async () => {
   const cardFile = Bun.file(join(stylesDir, 'components/_contact-card.css'));
-  const staticFile = Bun.file(join(stylesDir, 'components/contact-static.css'));
   expect(await cardFile.exists()).toBe(true);
-  expect(await staticFile.exists()).toBe(true);
+  expect(
+    await Bun.file(join(stylesDir, 'components/contact-static.css')).exists(),
+  ).toBe(false);
 
-  const [cardCss, contactCss, staticCss, submitCss, cookieCss] =
-    await Promise.all([
-      cardFile.text(),
-      Bun.file(join(stylesDir, 'components/contact.css')).text(),
-      staticFile.text(),
-      Bun.file(join(stylesDir, 'components/contact-form-submit.css')).text(),
-      Bun.file(join(stylesDir, 'components/cookie-choices.css')).text(),
-    ]);
+  const [cardCss, contactCss, submitCss, cookieCss] = await Promise.all([
+    cardFile.text(),
+    Bun.file(join(stylesDir, 'components/contact.css')).text(),
+    Bun.file(join(stylesDir, 'components/contact-form-submit.css')).text(),
+    Bun.file(join(stylesDir, 'components/cookie-choices.css')).text(),
+  ]);
 
   // Shared banner offset lives with #cookie-choices and scales monotonically (no inverse vw clamp).
   expect(cookieCss).toContain('#cookie-choices:not([hidden]) ~ main.titled');
@@ -1033,12 +966,9 @@ test('contact and cookie stylesheets preserve behavioral CSS invariants without 
     );
   }
 
-  // Shared card + static channel cards equalize row heights and expose print URLs.
+  // Shared card preserves responsive width and high-contrast styling.
   expect(cardCss).toContain('min(95%, 750px)');
   expect(cardCss).toContain('forced-colors: active');
-  expect(staticCss).toMatch(/>\s*li\s*\{\s*display:\s*flex;/);
-  expect(staticCss).toContain('height: 100%;');
-  expect(staticCss).toMatch(/@media print[\s\S]*?attr\(href\)/);
 
   // Submit feedback provides non-color indicators for both success and error.
   expect(submitCss).not.toContain('position: absolute');

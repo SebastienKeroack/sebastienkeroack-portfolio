@@ -29,7 +29,7 @@
           <h2>What stays in your browser</h2>
           <p>When you save or decline a choice, this site remembers it for 180 days in local storage on this browser. You can change it here at any time. If you select a light or dark theme, the site also remembers that setting until you change it or clear site data.</p>
         </section>
-        <section data-contact-only>
+        <section>
           <h2>Contact messages</h2>
           <p><strong>Drafts.</strong> If you choose to save drafts, the subject and message stay in local storage on this device. They are removed after a successful submission, when you turn off drafts, or when the site next finds your choices have expired. Clearing site data also removes them.</p>
           <p><strong>Spam protection.</strong> If you allow verification, the contact form loads Google reCAPTCHA. Google receives your IP address and browser information. It uses the <code>_GRECAPTCHA</code> cookie on <code>www.google.com</code> to detect automated activity. The cookie normally expires after 180 days. The site sends the verification token to Google when you submit. To contact me without Google verification, use my <a href="/en/contact/#social-links">social profiles</a>. <a href="https://developers.google.com/recaptcha/docs/faq#does-recaptcha-use-cookies">Google’s explanation of the cookie</a>.</p>
@@ -40,7 +40,7 @@
         </section>
         <section>
           <h2>Change or remove a choice</h2>
-          <p>Open <strong>Cookie choices</strong> in the footer to change your settings. Turning off a service that is already running reloads that page. Clearing this site’s data in your browser also resets your choices.<span data-contact-only> To remove a cookie Google has already set, clear Google’s site data in your browser.</span></p>
+          <p>Open <strong>Cookie choices</strong> in the footer to change your settings. Turning off a service that is already running reloads that page. Clearing this site’s data in your browser also resets your choices. To remove a cookie Google has already set, clear Google’s site data in your browser.</p>
           <p>For a privacy question or request, use my <a href="/en/contact/">contact options</a>.</p>
         </section>
       </article>

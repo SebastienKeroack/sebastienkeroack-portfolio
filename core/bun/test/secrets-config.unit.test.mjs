@@ -60,6 +60,8 @@ describe.skipIf(!existsSync(join(root, '.git')))(
       const compose = Bun.YAML.parse(read('ci/docker-compose.yaml'));
       const { backend, frontend } = compose.services;
 
+      expect(backend.build.target).toBe('runtime-backend');
+      expect(frontend.build.target).toBe('runtime-frontend');
       expect(backend.env_file).toEqual([
         { path: '../.secret', required: false },
       ]);

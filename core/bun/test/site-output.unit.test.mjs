@@ -5,7 +5,7 @@ import { bundle } from '../src/internal/bundle.mjs';
 import { buildVersion, parseRelease } from '../src/internal/version.mjs';
 
 const root = resolve(import.meta.dir, '../../..');
-const scratch = join(root, '.cache', 'static-output-tests');
+const scratch = join(root, '.cache', 'site-output-tests');
 const siteOrigin = 'https://sebastienkeroack.com';
 
 const localizedPages = [
@@ -276,29 +276,38 @@ async function walkEntries(directory) {
   return results;
 }
 
-describe('built static site output', () => {
-  test('publishes localized pages, resolved assets, and favicons without PHP or symlinks', async () => {
+describe('built site output', () => {
+  test('publishes localized pages, contact form, PHP endpoint, runtime config, resolved assets, and favicons without symlinks', async () => {
     await mkdir(scratch, { recursive: true });
     const work = await mkdtemp(join(scratch, 'site-'));
     try {
-      await bundle(join(root, 'core/public_html'), work, { profile: 'static' });
+      await bundle(join(root, 'core/public_html'), work);
       const site = join(work, 'public_html');
       await expect(Bun.file(join(site, 'healthz')).text()).resolves.toBe(
         'ok\n',
       );
+      await expect(
+        Bun.file(join(work, 'runtime/contact.json')).text(),
+      ).resolves.toBe('{"recaptchaSiteKey":""}\n');
 
       const manifest = await Bun.file(
         join(work, 'bun/public_html.manifest.json'),
       ).json();
       expect(
         manifest.assets['/assets/styles/components/contact.css'],
+      ).toBeDefined();
+      expect(
+        manifest.assets['/assets/styles/components/contact-static.css'],
       ).toBeUndefined();
       const entries = await walkEntries(site);
       expect(entries.length).toBeGreaterThan(0);
+      const phpFiles = [];
       for (const { entry, full } of entries) {
         expect(entry.isSymbolicLink(), full).toBe(false);
-        expect(entry.name.toLowerCase().endsWith('.php'), full).toBe(false);
+        if (entry.name.toLowerCase().endsWith('.php'))
+          phpFiles.push(entry.name);
       }
+      expect(phpFiles).toEqual(['contact-form-submit.php']);
       for (const icon of ['favicon.ico', 'favicon.svg']) {
         const file = Bun.file(join(site, icon));
         expect(await file.exists(), icon).toBe(true);
@@ -371,9 +380,11 @@ describe('built static site output', () => {
           expect(page.navToggleLabel?.trim(), name).toBeTruthy();
           expect(html, name).toContain(`href="/${lang}/cookies/"`);
           expect(html, name).toContain('id="cookie-choices"');
+          expect(html, name).toContain('value="verification"');
+          expect(html, name).toContain('value="drafts"');
           expect(html, name).toContain('value="metrics"');
           expect(html, name).not.toContain('data-metrics');
-          expect(html, name).not.toContain('value="verification"');
+          expect(html, name).not.toContain('data-contact-only');
           expect(html, name).not.toMatch(
             /<(?:script|iframe|img)[^>]+src=["']https?:/i,
           );
@@ -458,8 +469,8 @@ describe('built static site output', () => {
 
         if (name.endsWith('/contact/contact.html')) {
           expect(html.match(/rel="stylesheet"/g), name).toHaveLength(2);
-          expect(page.contactForm, name).toBe(false);
-          expect(page.contactDetails, name).toBe(true);
+          expect(page.contactForm, name).toBe(true);
+          expect(page.contactDetails, name).toBe(false);
         }
       }
 
@@ -475,42 +486,37 @@ describe('built static site output', () => {
     }
   });
 
-  test('injects the version.txt release and build version into footer across full and static profiles', async () => {
+  test('injects the version.txt release and build version into footer', async () => {
     await mkdir(scratch, { recursive: true });
     const work = await mkdtemp(join(scratch, 'version-'));
     const versionPath = join(root, 'version.txt');
     const expectedRelease = parseRelease(await Bun.file(versionPath).text());
     const expectedVersion = await buildVersion(versionPath);
     try {
-      for (const profile of ['full', 'static']) {
-        const out = join(work, profile);
-        const builtVersion = await bundle(join(root, 'core/public_html'), out, {
-          profile,
-        });
-        expect(builtVersion, profile).toBe(expectedVersion);
+      const builtVersion = await bundle(join(root, 'core/public_html'), work);
+      expect(builtVersion).toBe(expectedVersion);
 
-        const manifest = await Bun.file(
-          join(out, 'bun/public_html.manifest.json'),
-        ).json();
-        expect(manifest.version, profile).toBe(expectedVersion);
+      const manifest = await Bun.file(
+        join(work, 'bun/public_html.manifest.json'),
+      ).json();
+      expect(manifest.version).toBe(expectedVersion);
 
-        const site = join(out, 'public_html');
-        for (const [name, , heading] of pages) {
-          const html = await Bun.file(join(site, name)).text();
-          const page = inspectHtml(html);
-          expect(page.hasDataSiteVersion, `${profile} ${name}`).toBe(false);
-          if (heading) {
-            expect(page.siteVersions, `${profile} ${name}`).toEqual([
-              { title: expectedVersion, text: expectedRelease },
-            ]);
-            const footer = html.slice(html.indexOf('<footer>'));
-            const cookieIdx = footer.indexOf('class="cookie-links"');
-            const separatorIdx = footer.indexOf('class="h-separator"');
-            const metaIdx = footer.indexOf('class="footer-meta"');
-            expect(cookieIdx, `${profile} ${name}`).toBeGreaterThan(-1);
-            expect(cookieIdx, `${profile} ${name}`).toBeLessThan(separatorIdx);
-            expect(separatorIdx, `${profile} ${name}`).toBeLessThan(metaIdx);
-          }
+      const site = join(work, 'public_html');
+      for (const [name, , heading] of pages) {
+        const html = await Bun.file(join(site, name)).text();
+        const page = inspectHtml(html);
+        expect(page.hasDataSiteVersion, name).toBe(false);
+        if (heading) {
+          expect(page.siteVersions, name).toEqual([
+            { title: expectedVersion, text: expectedRelease },
+          ]);
+          const footer = html.slice(html.indexOf('<footer>'));
+          const cookieIdx = footer.indexOf('class="cookie-links"');
+          const separatorIdx = footer.indexOf('class="h-separator"');
+          const metaIdx = footer.indexOf('class="footer-meta"');
+          expect(cookieIdx, name).toBeGreaterThan(-1);
+          expect(cookieIdx, name).toBeLessThan(separatorIdx);
+          expect(separatorIdx, name).toBeLessThan(metaIdx);
         }
       }
     } finally {

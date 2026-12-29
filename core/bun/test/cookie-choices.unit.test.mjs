@@ -23,14 +23,12 @@ const now = Date.UTC(2026, 11, 10);
 
 function visit({
   data = new Map(),
-  full = true,
+  optionValues = ['verification', 'drafts', 'metrics'],
   hostname = 'sebastienkeroack.com',
   writable = true,
   onPolicy = true,
 } = {}) {
-  const values = [...(full ? ['verification', 'drafts'] : []), 'metrics'].map(
-    (value) => ({ value }),
-  );
+  const values = optionValues.map((value) => ({ value }));
   const output = {};
   const details = {};
   const form = Object.assign(new EventTarget(), {
@@ -103,16 +101,13 @@ function visit({
 }
 
 test.each([
-  [true, 'sebastienkeroack.com', ['verification', 'drafts', 'metrics']],
-  [true, 'dev.sebastienkeroack.com', ['verification', 'drafts', 'metrics']],
-  [true, 'localhost', ['verification', 'drafts', 'metrics']],
-  [false, 'sebastienkeroack.com', ['metrics']],
-  [false, 'dev.sebastienkeroack.com', ['metrics']],
-  [false, 'localhost', ['metrics']],
+  ['sebastienkeroack.com', ['verification', 'drafts', 'metrics']],
+  ['dev.sebastienkeroack.com', ['verification', 'drafts', 'metrics']],
+  ['localhost', ['verification', 'drafts', 'metrics']],
 ])(
-  'choices reflect the contact profile (%s) and enable metrics across all hosts (%s)',
-  (full, hostname, expected) => {
-    const site = visit({ full, hostname });
+  'choices allow verification, drafts, and metrics across all hosts (%s)',
+  (hostname, expected) => {
+    const site = visit({ hostname });
     expect(site.form.hidden).toBe(false);
     expect(site.root.dataset.cookieChoices).toBe('');
     expect(site.nodes).toHaveLength(0);
@@ -183,7 +178,7 @@ test('a blocked write applies a choice only to the current page', () => {
 });
 
 test('a single optional service needs only the two first-visit actions', () => {
-  const site = visit({ full: false, onPolicy: false });
+  const site = visit({ optionValues: ['metrics'], onPolicy: false });
   expect(site.form.hidden).toBe(false);
   expect(site.details.hidden).toBe(true);
 });
@@ -271,20 +266,15 @@ function extractNotice(html) {
   };
 }
 
-test('built EN and FR banners disclose active optional services cleanly across full and static profiles', async () => {
+test('built EN and FR banners disclose active optional services cleanly without data-contact-only', async () => {
   await mkdir(scratch, { recursive: true });
   const work = await mkdtemp(join(scratch, 'notice-'));
   try {
-    const fullDir = join(work, 'full');
-    const staticDir = join(work, 'static');
-    await Promise.all([
-      bundle(join(root, 'core/public_html'), fullDir, { profile: 'full' }),
-      bundle(join(root, 'core/public_html'), staticDir, { profile: 'static' }),
-    ]);
+    const outDir = join(work, 'site');
+    await bundle(join(root, 'core/public_html'), outDir);
 
     const cases = [
       {
-        dir: fullDir,
         lang: 'en',
         expectedDisclosure:
           'Choose whether to allow optional cookies and browser storage for contact spam checks and local drafts, plus Cloudflare analytics. Cookie choices',
@@ -293,16 +283,6 @@ test('built EN and FR banners disclose active optional services cleanly across f
         expectedOptions: ['verification', 'drafts', 'metrics'],
       },
       {
-        dir: staticDir,
-        lang: 'en',
-        expectedDisclosure:
-          'Choose whether to allow optional Cloudflare analytics. Cookie choices',
-        expectedLink: { href: '/en/cookies/', text: 'Cookie choices' },
-        expectedSummary: 'Customize',
-        expectedOptions: ['metrics'],
-      },
-      {
-        dir: fullDir,
         lang: 'fr',
         expectedDisclosure:
           'Choisissez d’autoriser ou non les témoins et le stockage local pour l’antipourriel et les brouillons du formulaire, ainsi que la mesure d’audience Cloudflare. Choix des témoins',
@@ -310,21 +290,18 @@ test('built EN and FR banners disclose active optional services cleanly across f
         expectedSummary: 'Personnaliser',
         expectedOptions: ['verification', 'drafts', 'metrics'],
       },
-      {
-        dir: staticDir,
-        lang: 'fr',
-        expectedDisclosure:
-          'Choisissez d’autoriser ou non la mesure d’audience Cloudflare. Choix des témoins',
-        expectedLink: { href: '/fr/cookies/', text: 'Choix des témoins' },
-        expectedSummary: 'Personnaliser',
-        expectedOptions: ['metrics'],
-      },
     ];
 
     for (const item of cases) {
-      const html = await Bun.file(
-        join(item.dir, 'public_html', item.lang, 'about.html'),
+      const source = await Bun.file(
+        join(root, 'core/public_html', item.lang, '_cookie-notice.html'),
       ).text();
+      expect(source, item.lang).not.toContain('data-contact-only');
+
+      const html = await Bun.file(
+        join(outDir, 'public_html', item.lang, 'about.html'),
+      ).text();
+      expect(html, item.lang).not.toContain('data-contact-only');
       const notice = extractNotice(html);
       expect(notice.disclosure).toBe(item.expectedDisclosure);
       expect(notice.hasDataMetrics).toBe(false);
@@ -369,76 +346,71 @@ test('cookie banner styles keep disclosure visible when collapsed and hide it on
   );
 });
 
-test('cookies policy pages match sibling titled layout and strip contact-only sections in static builds', async () => {
+test('cookies policy pages match sibling titled layout and include all four privacy sections', async () => {
   await mkdir(scratch, { recursive: true });
   const work = await mkdtemp(join(scratch, 'policy-'));
   try {
-    const fullDir = join(work, 'full');
-    const staticDir = join(work, 'static');
-    await Promise.all([
-      bundle(join(root, 'core/public_html'), fullDir, { profile: 'full' }),
-      bundle(join(root, 'core/public_html'), staticDir, { profile: 'static' }),
-    ]);
+    const outDir = join(work, 'site');
+    await bundle(join(root, 'core/public_html'), outDir);
 
-    for (const [profile, dir, expectedSections] of [
-      ['full', fullDir, 4],
-      ['static', staticDir, 3],
-    ]) {
-      for (const lang of ['en', 'fr']) {
-        const html = await Bun.file(
-          join(dir, 'public_html', lang, 'cookies/cookies.html'),
-        ).text();
-        let mainClass = null;
-        let hasFavicon = false;
-        let hasIntro = false;
-        let hasNoscript = false;
-        let hasPolicyCard = false;
-        let sectionCount = 0;
+    for (const lang of ['en', 'fr']) {
+      const source = await Bun.file(
+        join(root, 'core/public_html', lang, 'cookies/cookies.shtml'),
+      ).text();
+      expect(source, lang).not.toContain('data-contact-only');
 
-        new globalThis.HTMLRewriter()
-          .on('main', {
-            element(element) {
-              mainClass = element.getAttribute('class');
-            },
-          })
-          .on('main.titled > div > .favicon', {
-            element() {
-              hasFavicon = true;
-            },
-          })
-          .on('main .cookie-intro', {
-            element() {
-              hasIntro = true;
-            },
-          })
-          .on('main noscript', {
-            element() {
-              hasNoscript = true;
-            },
-          })
-          .on('main article.cookie-policy-card', {
-            element() {
-              hasPolicyCard = true;
-            },
-          })
-          .on('article.cookie-policy-card > section', {
-            element() {
-              sectionCount++;
-            },
-          })
-          .transform(html);
+      const html = await Bun.file(
+        join(outDir, 'public_html', lang, 'cookies/cookies.html'),
+      ).text();
+      let mainClass = null;
+      let hasFavicon = false;
+      let hasIntro = false;
+      let hasNoscript = false;
+      let hasPolicyCard = false;
+      let sectionCount = 0;
 
-        expect(mainClass, `${profile} ${lang}`).toBe('titled cookie-policy');
-        expect(hasFavicon, `${profile} ${lang}`).toBe(true);
-        expect(hasIntro, `${profile} ${lang}`).toBe(true);
-        expect(hasNoscript, `${profile} ${lang}`).toBe(true);
-        expect(hasPolicyCard, `${profile} ${lang}`).toBe(true);
-        expect(sectionCount, `${profile} ${lang}`).toBe(expectedSections);
-        expect(html, `${profile} ${lang}`).not.toContain('data-metrics');
-        expect(html, `${profile} ${lang}`).not.toContain(
-          'dev.sebastienkeroack.com',
-        );
-      }
+      new globalThis.HTMLRewriter()
+        .on('main', {
+          element(element) {
+            mainClass = element.getAttribute('class');
+          },
+        })
+        .on('main.titled > div > .favicon', {
+          element() {
+            hasFavicon = true;
+          },
+        })
+        .on('main .cookie-intro', {
+          element() {
+            hasIntro = true;
+          },
+        })
+        .on('main noscript', {
+          element() {
+            hasNoscript = true;
+          },
+        })
+        .on('main article.cookie-policy-card', {
+          element() {
+            hasPolicyCard = true;
+          },
+        })
+        .on('article.cookie-policy-card > section', {
+          element() {
+            sectionCount++;
+          },
+        })
+        .transform(html);
+
+      expect(mainClass, lang).toBe('titled cookie-policy');
+      expect(hasFavicon, lang).toBe(true);
+      expect(hasIntro, lang).toBe(true);
+      expect(hasNoscript, lang).toBe(true);
+      expect(hasPolicyCard, lang).toBe(true);
+      expect(sectionCount, lang).toBe(4);
+      expect(html, lang).not.toContain('data-contact-only');
+      expect(html, lang).not.toContain('data-metrics');
+      expect(html, lang).not.toContain('dev.sebastienkeroack.com');
     }
   } finally {
     await rm(work, { recursive: true, force: true });

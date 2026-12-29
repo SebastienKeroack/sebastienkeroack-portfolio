@@ -41,7 +41,7 @@
     <!-- Stylesheets -->
     <!--#include virtual="/_theme-quick-init.html"-->
     <link rel="stylesheet" href="/assets/styles/main.css">
-    <!--#include virtual="/_contact-styles-{profile}.html"-->
+    <!--#include virtual="/_contact-styles.html"-->
 
   </head>
   <body>
@@ -51,7 +51,7 @@
         <div class="favicon"></div>
         <h1>Contact</h1>
       </div>
-      <!--#include virtual="/en/contact/_contact-{profile}.html"-->
+      <!--#include virtual="/en/contact/_contact.html"-->
     </main>
     <!--#include virtual="/_footer.html"-->
   </body>

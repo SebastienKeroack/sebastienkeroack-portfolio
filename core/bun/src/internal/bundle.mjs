@@ -34,10 +34,7 @@ const compressionEncodings = [
   ],
   ['gzip', 'gz', (raw) => Bun.gzipSync(raw, { level: 9 })],
 ];
-const profilePages = new Map([
-  ['static', new Bun.Glob('**/[^_]*.{html,shtml}')],
-  ['full', new Bun.Glob('**/[^_]*.{html,shtml,php}')],
-]);
+const pages = new Bun.Glob('**/[^_]*.{html,shtml,php}');
 const publicFiles = new Bun.Glob(
   '**/{.htaccess,healthz,favicon*.{ico,jpeg,png,svg}}',
 );
@@ -83,12 +80,6 @@ async function renderPage(src, pathname, asset, options) {
   const references = new Set();
   const rewriter = new globalThis.HTMLRewriter();
 
-  rewriter.on('[data-contact-only]', {
-    element(element) {
-      if (options.profile === 'static') element.remove();
-      else element.removeAttribute('data-contact-only');
-    },
-  });
   rewriter.on('[data-site-version]', {
     element(element) {
       element.removeAttribute('data-site-version');
@@ -147,10 +138,7 @@ async function renderPage(src, pathname, asset, options) {
           /^#include\s+virtual=["'](\/(?!\/)[^"']+)["']\s*$/,
         );
         if (!include) return;
-        const next = new URL(
-          include[1].replace('{profile}', options.profile),
-          siteOrigin,
-        ).pathname;
+        const next = new URL(include[1], siteOrigin).pathname;
         const cycle = findIncludeCycle(options.includes, next, pathname);
         if (cycle)
           throw new Error(
@@ -377,10 +365,8 @@ async function publishSite(directories, stagedManifest, manifest) {
         installed: false,
       };
       moved.push(state);
-      if (staged !== null) {
-        await rename(staged, destination);
-        state.installed = true;
-      }
+      await rename(staged, destination);
+      state.installed = true;
     }
     await rename(stagedManifest, manifest);
   } catch (error) {
@@ -407,16 +393,12 @@ export async function bundle(
   src,
   out,
   {
-    profile = 'full',
     recaptchaSiteKey = '',
     versionPath = resolve(import.meta.dir, '../../../../version.txt'),
   } = {},
 ) {
-  const pages = profilePages.get(profile);
-  if (!pages) throw new Error(`Unknown site profile: ${profile}`);
   const version = await buildVersion(versionPath);
   const options = {
-    profile,
     release: `v${version.split('+', 1)[0]}`,
     version,
     fragments: new Map(),
@@ -526,14 +508,11 @@ export async function bundle(
     const stagedCompressed = join(work, 'compressed');
     await emitPrecompressed(candidate, manifest, stagedCompressed);
 
-    let stagedRuntime = null;
-    if (profile === 'full') {
-      stagedRuntime = join(work, 'runtime');
-      await Bun.write(
-        join(stagedRuntime, 'contact.json'),
-        JSON.stringify({ recaptchaSiteKey }) + '\n',
-      );
-    }
+    const stagedRuntime = join(work, 'runtime');
+    await Bun.write(
+      join(stagedRuntime, 'contact.json'),
+      JSON.stringify({ recaptchaSiteKey }) + '\n',
+    );
 
     const metadata = join(out, 'bun', name + '.manifest.json');
     const stagedManifest = join(work, 'manifest.json');

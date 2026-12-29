@@ -29,7 +29,7 @@
           <h2>Ce qui reste dans votre navigateur</h2>
           <p>Lorsque vous enregistrez vos choix ou refusez tout, ce site conserve votre décision pendant 180 jours dans le stockage local du navigateur. Vous pouvez la modifier ici en tout temps. Si vous choisissez un thème clair ou foncé, ce réglage y reste aussi jusqu’à ce que vous le changiez ou effaciez les données du site.</p>
         </section>
-        <section data-contact-only>
+        <section>
           <h2>Messages du formulaire</h2>
           <p><strong>Brouillons.</strong> Si vous choisissez de conserver vos brouillons, l’objet et le texte du message restent dans le stockage local de cet appareil. Ils sont effacés après un envoi réussi, lorsque vous désactivez les brouillons ou lorsque le site constate que vos choix ont expiré. Effacer les données du site les supprime aussi.</p>
           <p><strong>Protection contre le pourriel.</strong> Si vous autorisez la vérification, le formulaire charge Google reCAPTCHA. Google reçoit votre adresse IP et des renseignements sur votre navigateur. Le témoin <code>_GRECAPTCHA</code> de <code>www.google.com</code> lui permet de détecter les activités automatisées. Il expire normalement après 180 jours. À l’envoi, le site transmet le jeton de vérification à Google. Pour me joindre sans cette vérification, utilisez mes <a href="/fr/contact/#social-links">profils sociaux</a>. <a href="https://developers.google.com/recaptcha/docs/faq?hl=fr#does-recaptcha-use-cookies">Explications de Google sur le témoin</a>.</p>
@@ -40,7 +40,7 @@
         </section>
         <section>
           <h2>Modifier ou effacer vos choix</h2>
-          <p>Ouvrez <strong>Choix des témoins</strong> au bas de la page pour modifier vos réglages. Si vous désactivez un service déjà en cours d’utilisation, la page se recharge. Effacer les données de ce site dans votre navigateur réinitialise aussi vos choix.<span data-contact-only> Pour supprimer un témoin déjà déposé par Google, effacez les données du site de Google dans votre navigateur.</span></p>
+          <p>Ouvrez <strong>Choix des témoins</strong> au bas de la page pour modifier vos réglages. Si vous désactivez un service déjà en cours d’utilisation, la page se recharge. Effacer les données de ce site dans votre navigateur réinitialise aussi vos choix. Pour supprimer un témoin déjà déposé par Google, effacez les données du site de Google dans votre navigateur.</p>
           <p>Pour toute question ou demande sur la confidentialité, utilisez mes <a href="/fr/contact/">coordonnées</a>.</p>
         </section>
       </article>

@@ -7,7 +7,7 @@ services:
     image: sebastienkeroack-portfolio-backend:${PROJECT_VERSION:-local}
     build:
       <<: *build
-      target: runtime-php
+      target: runtime-backend
     env_file:
       - path: ../.secret
         required: false
@@ -33,7 +33,7 @@ services:
     image: sebastienkeroack-portfolio-frontend:${PROJECT_VERSION:-local}
     build:
       <<: *build
-      target: runtime-full
+      target: runtime-frontend
       args:
         RECAPTCHA_SITE_KEY: '${RECAPTCHA_SITE_KEY:-}'
     ports: ['8080:8080']

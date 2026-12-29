@@ -28,7 +28,7 @@ test('records the release and source revision without rewriting the inputs', asy
 
   async function build(expected, revision = '') {
     const { exitCode, stdout, stderr } = Bun.spawnSync(
-      [process.execPath, join(root, 'core/bun/src/build.mjs'), 'static'],
+      [process.execPath, join(root, 'core/bun/src/build.mjs')],
       { cwd: scratch, env: { ...env, PROJECT_GIT_OID: revision } },
     );
     expect(exitCode, stderr.toString()).toBe(0);
@@ -45,6 +45,14 @@ test('records the release and source revision without rewriting the inputs', asy
     expect(builtPage).toContain(
       `<small class="site-version" title="${expected}">v2.3.4-rc.1</small>`,
     );
+    expect(
+      await Bun.file(
+        join(root, 'build/public_html/contact-form-submit.php'),
+      ).exists(),
+    ).toBe(true);
+    expect(
+      await Bun.file(join(root, 'build/runtime/contact.json')).text(),
+    ).toBe('{"recaptchaSiteKey":""}\n');
     expect(await Bun.file(versionPath).text()).toBe(release);
     expect(await Bun.file(packagePath).text()).toBe(metadata);
     expect(await Bun.file(footer).text()).toBe(footerSource);
@@ -66,6 +74,10 @@ test('records the release and source revision without rewriting the inputs', asy
     await Bun.write(
       page,
       '<h1>Version fixture</h1><!--#include virtual="/_footer.html"-->',
+    );
+    await Bun.write(
+      join(root, 'core/public_html/contact-form-submit.php'),
+      '<?php echo "ok";',
     );
     await Bun.write(footer, footerSource);
     await Bun.write(versionPath, release);
@@ -91,64 +103,47 @@ test('records the release and source revision without rewriting the inputs', asy
     await Bun.write(join(root, 'core/public_html/new.html'), '<p>New</p>');
     await build(`2.3.4-rc.1+${oid}.dirty`);
 
-    const custom = Bun.spawnSync(
-      [
-        process.execPath,
-        join(root, 'core/bun/src/build.mjs'),
-        'static',
-        'build/static',
-      ],
+    const customDefault = Bun.spawnSync(
+      [process.execPath, join(root, 'core/bun/src/build.mjs'), 'build/custom'],
       { cwd: scratch, env },
     );
-    expect(custom.exitCode, custom.stderr.toString()).toBe(0);
+    expect(customDefault.exitCode, customDefault.stderr.toString()).toBe(0);
     expect(
       await Bun.file(
-        join(root, 'build/static/public_html/index.html'),
+        join(root, 'build/custom/public_html/index.html'),
       ).exists(),
     ).toBe(true);
     expect(
       await Bun.file(
-        join(root, 'build/static/compressed/precompressed.conf'),
+        join(root, 'build/custom/public_html/contact-form-submit.php'),
       ).exists(),
     ).toBe(true);
     expect(
       await Bun.file(
-        join(root, 'build/static/bun/public_html.manifest.json'),
+        join(root, 'build/custom/compressed/precompressed.conf'),
       ).exists(),
     ).toBe(true);
     expect(
-      await Bun.file(join(root, 'build/static/runtime/contact.json')).exists(),
-    ).toBe(false);
-
-    const fullDefault = Bun.spawnSync(
-      [
-        process.execPath,
-        join(root, 'core/bun/src/build.mjs'),
-        'full',
-        'build/full',
-      ],
-      { cwd: scratch, env },
-    );
-    expect(fullDefault.exitCode, fullDefault.stderr.toString()).toBe(0);
+      await Bun.file(
+        join(root, 'build/custom/bun/public_html.manifest.json'),
+      ).exists(),
+    ).toBe(true);
     expect(
-      await Bun.file(join(root, 'build/full/runtime/contact.json')).text(),
+      await Bun.file(join(root, 'build/custom/runtime/contact.json')).text(),
     ).toBe('{"recaptchaSiteKey":""}\n');
 
-    const fullConfigured = Bun.spawnSync(
-      [
-        process.execPath,
-        join(root, 'core/bun/src/build.mjs'),
-        'full',
-        'build/full',
-      ],
+    const customConfigured = Bun.spawnSync(
+      [process.execPath, join(root, 'core/bun/src/build.mjs'), 'build/custom'],
       {
         cwd: scratch,
         env: { ...env, RECAPTCHA_SITE_KEY: 'fixture-env-key' },
       },
     );
-    expect(fullConfigured.exitCode, fullConfigured.stderr.toString()).toBe(0);
+    expect(customConfigured.exitCode, customConfigured.stderr.toString()).toBe(
+      0,
+    );
     expect(
-      await Bun.file(join(root, 'build/full/runtime/contact.json')).text(),
+      await Bun.file(join(root, 'build/custom/runtime/contact.json')).text(),
     ).toBe('{"recaptchaSiteKey":"fixture-env-key"}\n');
   } finally {
     await rm(root, { recursive: true, force: true });

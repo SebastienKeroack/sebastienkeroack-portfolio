@@ -2,8 +2,8 @@
   "schema": 1,
   "bake_file": "docker-bake.json",
   "images": {
-    "static": {
-      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-static",
+    "frontend": {
+      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-frontend",
       "platforms": ["linux/amd64", "linux/arm64"],
       "build_paths": [
         "ci/Dockerfile",
@@ -14,21 +14,8 @@
         "version.txt"
       ]
     },
-    "full": {
-      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-full",
-      "platforms": ["linux/amd64", "linux/arm64"],
-      "build_paths": [
-        "ci/Dockerfile",
-        "ci/Dockerfile.dockerignore",
-        "ci/lighttpd/lighttpd.conf",
-        "ci/lighttpd/fastcgi.conf",
-        "core/bun/src",
-        "core/public_html",
-        "version.txt"
-      ]
-    },
-    "php": {
-      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-php",
+    "backend": {
+      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-backend",
       "platforms": ["linux/amd64", "linux/arm64"],
       "build_paths": [
         "ci/Dockerfile",

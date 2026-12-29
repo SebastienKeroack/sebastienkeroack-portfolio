@@ -109,7 +109,7 @@ test('cookie-choices.css shares global glass surface tokens and bundled main.css
   await mkdir(scratch, { recursive: true });
   const work = await mkdtemp(join(scratch, 'bundle-'));
   try {
-    await bundle(join(root, 'core/public_html'), work, { profile: 'static' });
+    await bundle(join(root, 'core/public_html'), work);
     const manifest = await Bun.file(
       join(work, 'bun/public_html.manifest.json'),
     ).json();

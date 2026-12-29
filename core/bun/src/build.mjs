@@ -5,10 +5,7 @@ import { bundle } from './internal/bundle.mjs';
 const root = resolve(import.meta.dir, '../../..');
 const version = await bundle(
   join(root, 'core/public_html'),
-  resolve(root, process.argv[3] || 'build'),
-  {
-    profile: process.argv[2],
-    recaptchaSiteKey: Bun.env.RECAPTCHA_SITE_KEY ?? '',
-  },
+  resolve(root, process.argv[2] || 'build'),
+  { recaptchaSiteKey: Bun.env.RECAPTCHA_SITE_KEY ?? '' },
 );
 console.log(`Built portfolio ${version}`);

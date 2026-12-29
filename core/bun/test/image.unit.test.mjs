@@ -5,14 +5,14 @@ import { join, resolve } from 'node:path';
 const root = resolve(import.meta.dir, '../../..');
 const exists = (path) => existsSync(join(root, path));
 const read = (path) => readFileSync(join(root, path), 'utf8');
-const phpImage = Bun.env.PORTFOLIO_PHP_IMAGE;
+const backendImage = Bun.env.PORTFOLIO_BACKEND_IMAGE;
 
-for (const [profile, image, budget] of [
-  ['static', Bun.env.PORTFOLIO_STATIC_IMAGE, 10],
-  ['PHP', phpImage, 68],
+for (const [target, image, budget] of [
+  ['frontend', Bun.env.PORTFOLIO_FRONTEND_IMAGE, 10],
+  ['backend', backendImage, 68],
 ])
   test.skipIf(!image)(
-    `ships the ${profile} runtime in under ${budget} MiB`,
+    `ships the ${target} runtime in under ${budget} MiB`,
     async () => {
       const size =
         await Bun.$`docker image inspect --format "{{.Size}}" ${image}`.json();
@@ -20,12 +20,13 @@ for (const [profile, image, budget] of [
     },
   );
 
-test.skipIf(!phpImage)(
+test.skipIf(!backendImage)(
   'bounds the FPM opcode cache for the contact endpoint',
   async () => {
     const command =
-      await Bun.$`docker image inspect --format "{{json .Config.Cmd}}" ${phpImage}`.json();
-    const info = await Bun.$`docker run --rm ${phpImage} ${command} -i`.text();
+      await Bun.$`docker image inspect --format "{{json .Config.Cmd}}" ${backendImage}`.json();
+    const info =
+      await Bun.$`docker run --rm ${backendImage} ${command} -i`.text();
     const settings = info
       .split('\n')
       .filter((line) => line.startsWith('opcache.'));
@@ -34,7 +35,7 @@ test.skipIf(!phpImage)(
     expect(settings).toContain('opcache.max_accelerated_files => 200 => 200');
 
     const modules = (
-      await Bun.$`docker run --rm ${phpImage} /usr/local/sbin/php-fpm -m`.text()
+      await Bun.$`docker run --rm ${backendImage} /usr/local/sbin/php-fpm -m`.text()
     )
       .split('\n')
       .map((line) => line.trim())
@@ -70,10 +71,14 @@ describe('the Lighttpd configuration', () => {
     expect(Number(seconds?.[1])).toBeGreaterThan(60);
   });
 
-  test('hides the server version and configures security headers', () => {
+  test('hides the server version, wires FastCGI, and configures security headers in one config', () => {
+    expect(exists('ci/lighttpd/fastcgi.conf')).toBe(false);
     const config = read('ci/lighttpd/lighttpd.conf');
-    const fastcgi = read('ci/lighttpd/fastcgi.conf');
     expect(config).toMatch(/^server\.tag = ""$/m);
+    expect(config).toContain('"mod_fastcgi"');
+    expect(config).toContain(
+      'fastcgi.server = (".php" => (("host" => "portfolio-backend", "port" => 9000)))',
+    );
     for (const header of [
       'X-Content-Type-Options',
       'Referrer-Policy',
@@ -82,9 +87,13 @@ describe('the Lighttpd configuration', () => {
       'Content-Security-Policy',
     ])
       expect(config).toContain(`"${header}" =>`);
-    expect(fastcgi).toContain('"X-Frame-Options" => "SAMEORIGIN"');
-    expect(fastcgi).toContain('https://www.google.com/recaptcha/');
-    const connectSrc = fastcgi.match(/connect-src ([^;"]+)/)?.[1] ?? '';
+    expect(config).toContain('"X-Frame-Options" => "SAMEORIGIN"');
+    expect(config).toContain('https://www.google.com/recaptcha/');
+    const contactBlock = config.match(
+      /\$HTTP\["url"\] =~ "\^\/\(\?:en\|fr\)\/contact\/\$"\s*\{[^}]*\}/,
+    )?.[0];
+    expect(contactBlock).toBeDefined();
+    const connectSrc = contactBlock.match(/connect-src ([^;"]+)/)?.[1] ?? '';
     expect(connectSrc).toContain('https://www.google.com/recaptcha/');
     expect(connectSrc).toContain('https://recaptcha.google.com/recaptcha/');
   });
@@ -130,21 +139,19 @@ describe('the Lighttpd configuration', () => {
 
   test('serves /contact-config.json with scoped symlink following and no-store JSON headers', () => {
     const config = read('ci/lighttpd/lighttpd.conf');
-    const fastcgi = read('ci/lighttpd/fastcgi.conf');
     expect(config).toMatch(/^server\.follow-symlink = "disable"$/m);
-    expect(config).not.toContain('server.follow-symlink = "enable"');
+    expect(config.match(/server\.follow-symlink\s*=\s*"enable"/g)).toHaveLength(
+      1,
+    );
     expect(config).toMatch(
       /\$HTTP\["url"\] !~ "\(\?i\)\[\.\]\(\?:[^"]*json[^"]*\)\$"/,
     );
 
-    const block = fastcgi.match(
+    const block = config.match(
       /\$HTTP\["url"\] == "\/contact-config\.json"\s*\{[^}]*\}/,
     )?.[0];
     expect(block).toBeDefined();
     expect(block).toContain('server.follow-symlink = "enable"');
-    expect(
-      fastcgi.match(/server\.follow-symlink\s*=\s*"enable"/g),
-    ).toHaveLength(1);
     expect(block).toContain(
       'mimetype.assign = (".json" => "application/json; charset=utf-8")',
     );
@@ -159,7 +166,7 @@ describe('the Lighttpd configuration', () => {
 });
 
 // The Docker build omits source-control metadata and the recipe itself.
-describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
+describe.skipIf(!existsSync(join(root, '.git')))('the portfolio images', () => {
   const runner = 'ubuntu-24.04-2c-3g';
   const runnerImage =
     /^ghcr\.io\/actions\/actions-runner:2\.339\.1@sha256:[0-9a-f]{64}$/;
@@ -182,7 +189,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       ).toMatch(/@sha256:[0-9a-f]{64}$/);
   });
 
-  test('declares static, full, and php images that the publisher sends to the Sites project', () => {
+  test('declares frontend and backend images that the publisher sends to the Sites project', () => {
     expect(exists('.keroack/images.json')).toBe(true);
     const descriptor = JSON.parse(read('.keroack/images.json'));
     expect(Object.keys(descriptor).sort()).toEqual([
@@ -191,15 +198,15 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       'schema',
     ]);
     expect(descriptor.schema).toBe(1);
-    expect(Object.keys(descriptor.images)).toEqual(['static', 'full', 'php']);
+    expect(Object.keys(descriptor.images)).toEqual(['frontend', 'backend']);
     expect(exists(descriptor.bake_file)).toBe(true);
     const bakeTargets = JSON.parse(read(descriptor.bake_file)).target;
 
     const expectedRepositories = {
-      static:
-        'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-static',
-      full: 'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-full',
-      php: 'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-php',
+      frontend:
+        'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-frontend',
+      backend:
+        'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-backend',
     };
     for (const [name, repository] of Object.entries(expectedRepositories)) {
       const image = descriptor.images[name];
@@ -218,48 +225,51 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       expect(image.build_paths, name).not.toContain('.keroack/images.json');
       expect(image.build_paths, name).not.toContain(descriptor.bake_file);
     }
-    expect(descriptor.images.full.build_paths).toContain(
-      'ci/lighttpd/fastcgi.conf',
-    );
-    for (const phpPath of [
+    expect(descriptor.images.frontend.build_paths).toEqual([
+      'ci/Dockerfile',
+      'ci/Dockerfile.dockerignore',
+      'ci/lighttpd/lighttpd.conf',
+      'core/bun/src',
+      'core/public_html',
+      'version.txt',
+    ]);
+    expect(descriptor.images.backend.build_paths).toEqual([
+      'ci/Dockerfile',
+      'ci/Dockerfile.dockerignore',
       'ci/php/pool.conf',
+      'core/bun/src',
       'core/php/composer.json',
       'core/php/composer.lock',
       'core/php/language',
       'core/php/src',
-    ])
-      expect(descriptor.images.php.build_paths).toContain(phpPath);
+      'core/public_html',
+      'version.txt',
+    ]);
   });
 
-  test('declares Bake targets for static, full, php, and ci with all published images as default', () => {
+  test('declares Bake targets for frontend, backend, and ci with all published images as default', () => {
     expect(exists('.keroack/images.json')).toBe(true);
     const { bake_file } = JSON.parse(read('.keroack/images.json'));
     expect(exists(bake_file)).toBe(true);
     const bake = JSON.parse(read(bake_file));
     expect(Object.keys(bake).sort()).toEqual(['group', 'target']);
     expect(bake.group).toEqual({
-      default: { targets: ['static', 'full', 'php'] },
+      default: { targets: ['frontend', 'backend'] },
     });
     expect(Object.keys(bake.target).sort()).toEqual([
+      'backend',
       'ci',
-      'full',
-      'php',
-      'static',
+      'frontend',
     ]);
-    expect(bake.target.static).toEqual({
+    expect(bake.target.frontend).toEqual({
       context: '.',
       dockerfile: 'ci/Dockerfile',
-      target: 'runtime-static',
+      target: 'runtime-frontend',
     });
-    expect(bake.target.full).toEqual({
+    expect(bake.target.backend).toEqual({
       context: '.',
       dockerfile: 'ci/Dockerfile',
-      target: 'runtime-full',
-    });
-    expect(bake.target.php).toEqual({
-      context: '.',
-      dockerfile: 'ci/Dockerfile',
-      target: 'runtime-php',
+      target: 'runtime-backend',
     });
     expect(bake.target.ci).toEqual({
       context: '.',
@@ -267,24 +277,44 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
       target: 'ci',
     });
     const dockerfile = read('ci/Dockerfile');
-    expect(dockerfile).toMatch(/^FROM \S+ AS runtime-static$/m);
-    expect(dockerfile).toMatch(/^FROM \S+ AS runtime-full$/m);
-    expect(dockerfile).toMatch(/^FROM \S+ AS runtime-php$/m);
+    expect(dockerfile).toMatch(/^FROM scratch AS runtime-frontend$/m);
+    expect(dockerfile).toMatch(/^FROM scratch AS runtime-backend$/m);
     expect(dockerfile).toMatch(/^FROM \S+ AS ci$/m);
+    expect(dockerfile).not.toContain('runtime-static');
+    expect(dockerfile).not.toContain('runtime-full');
+    expect(dockerfile).not.toContain('runtime-php');
+    expect(dockerfile).not.toContain('site-static');
+    expect(dockerfile).not.toContain('build.mjs static');
+    expect(dockerfile).not.toContain('build.mjs full');
+    expect(dockerfile).not.toContain('fastcgi.conf');
     expect(dockerfile).not.toContain('validated-site');
 
-    const runtimeFull = dockerfile
+    const site = dockerfile
       .split(/^FROM /m)
-      .find((stage) => /^\S+ AS runtime-full$/m.test(stage));
-    expect(runtimeFull).toContain(
+      .find((stage) => /^\S+(?: \S+)* AS site$/m.test(stage));
+    expect(site).toBeDefined();
+    expect(site).toMatch(
+      /^RUN --network=none bun --no-install core\/bun\/src\/build\.mjs$/m,
+    );
+
+    const runtimeFrontend = dockerfile
+      .split(/^FROM /m)
+      .find((stage) => /^scratch AS runtime-frontend$/m.test(stage));
+    expect(runtimeFrontend).toBeDefined();
+    expect(runtimeFrontend).toContain('COPY --from=origin-files /runtime /');
+    expect(runtimeFrontend).toContain(
+      'COPY ci/lighttpd/lighttpd.conf /etc/portfolio/',
+    );
+    expect(runtimeFrontend).toContain(
       'COPY --from=site /workspace/build/public_html /var/www/public_html',
     );
-    expect(runtimeFull).toContain(
+    expect(runtimeFrontend).toContain(
       'COPY --from=site /workspace/build/compressed /var/www/compressed',
     );
-    expect(runtimeFull).toContain(
+    expect(runtimeFrontend).toContain(
       'COPY --from=site /workspace/build/runtime/contact.json /etc/portfolio/runtime/contact.json',
     );
+    expect(runtimeFrontend).toContain('CMD ["/etc/portfolio/lighttpd.conf"]');
   });
 
   test('caches Java independently and validates the tested workspace', () => {
@@ -296,12 +326,9 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
     expect(ci).toMatch(
       /openjdk21-jre-headless\nRUN --network=none --mount=from=build,source=\/workspace,target=\/workspace,rw /,
     );
-    expect(ci).toContain(
-      'bun --no-install core/bun/src/build.mjs static build/static',
-    );
-    expect(ci).toContain(
-      'bun run lint:html-validator build/static/public_html',
-    );
+    expect(ci).toContain('bun run build');
+    expect(ci).toMatch(/&& bun run lint:html-validator\s*$/m);
+    expect(ci).not.toContain('build/static');
     expect(ci).not.toContain('bun --bun');
 
     const tools = dockerfile
@@ -414,7 +441,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the static image', () => {
         with: step.with,
       })),
     ).toEqual([
-      ...['full', 'php', 'static'].map((target) => ({
+      ...['backend', 'frontend'].map((target) => ({
         if: `fromJSON(steps.images.outputs.archives || '{}')['${target}'] != null`,
         with: {
           path: `\${{ fromJSON(steps.images.outputs.archives || '{}')['${target}'] }}`,

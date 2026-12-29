@@ -5,7 +5,7 @@ ARG COMPOSER_IMAGE=composer/composer:2.11.4-bin@sha256:d3e0428ae2845c9a97ffc1067
 
 FROM ${COMPOSER_IMAGE} AS composer
 
-FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS site-source
+FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS site
 
 WORKDIR /workspace
 COPY version.txt ./
@@ -14,15 +14,8 @@ COPY core/public_html core/public_html
 
 ARG SOURCE_DATE_EPOCH
 ARG PROJECT_GIT_OID
-
-FROM site-source AS site-static
-
-RUN --network=none bun --no-install core/bun/src/build.mjs static
-
-FROM site-source AS site
-
 ARG RECAPTCHA_SITE_KEY
-RUN --network=none bun --no-install core/bun/src/build.mjs full
+RUN --network=none bun --no-install core/bun/src/build.mjs
 
 FROM ${BUN_IMAGE} AS bun-deps
 
@@ -93,8 +86,7 @@ FROM tools AS ci
 RUN apk add --no-cache openjdk21-jre-headless
 RUN --network=none --mount=from=build,source=/workspace,target=/workspace,rw \
   bun run build \
-  && bun --no-install core/bun/src/build.mjs static build/static \
-  && bun run lint:html-validator build/static/public_html
+  && bun run lint:html-validator
 
 FROM ${ORIGIN_IMAGE} AS origin
 FROM --platform=$BUILDPLATFORM ${ORIGIN_IMAGE} AS origin-debs
@@ -128,28 +120,18 @@ RUN --mount=from=origin-debs,source=/var/cache/apt/archives,target=/debs \
   && xargs -a /tmp/packages -I% cp -L --parents /usr/share/doc/%/copyright /runtime \
   && find /runtime -exec touch -h -d @0 {} +
 
-FROM scratch AS frontend
+FROM scratch AS runtime-frontend
 
 COPY --from=origin-files /runtime /
 COPY ci/lighttpd/lighttpd.conf /etc/portfolio/
+COPY --from=site /workspace/build/public_html /var/www/public_html
+COPY --from=site /workspace/build/compressed /var/www/compressed
+COPY --from=site /workspace/build/runtime/contact.json /etc/portfolio/runtime/contact.json
 
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/usr/sbin/lighttpd", "-D", "-f"]
-
-FROM frontend AS runtime-static
-
-COPY --from=site-static /workspace/build/public_html /var/www/public_html
-COPY --from=site-static /workspace/build/compressed /var/www/compressed
 CMD ["/etc/portfolio/lighttpd.conf"]
-
-FROM frontend AS runtime-full
-
-COPY --from=site /workspace/build/public_html /var/www/public_html
-COPY --from=site /workspace/build/compressed /var/www/compressed
-COPY --from=site /workspace/build/runtime/contact.json /etc/portfolio/runtime/contact.json
-COPY ci/lighttpd/fastcgi.conf /etc/portfolio/
-CMD ["/etc/portfolio/fastcgi.conf"]
 
 FROM php-runtime AS php-files
 
@@ -180,7 +162,7 @@ RUN set -eu; \
   cp /usr/local/etc/php/php.ini-production /runtime/usr/local/etc/php/php.ini; \
   find /runtime -exec touch -h -d @0 {} +
 
-FROM scratch AS runtime-php
+FROM scratch AS runtime-backend
 
 COPY --from=php-files /runtime /
 WORKDIR /var/www

@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { extname } from 'node:path';
 
-// The origin of a running runtime-static image: http://127.0.0.1:18271, say.
-const base = process.env.PORTFOLIO_STATIC_URL;
-const full = process.env.PORTFOLIO_FULL_URL;
+// The origin of a running runtime-frontend image: http://127.0.0.1:18271, say.
+const base = process.env.PORTFOLIO_FRONTEND_URL;
 
 const refresh = 'content="0; url=';
 const php = '<?php';
@@ -18,7 +17,7 @@ const enError = [
   'Sorry, the page you are looking for could not be found!',
 ];
 const frError = [fr404, 'Désolé, la page que vous recherchez est introuvable!'];
-const staticCsp =
+const defaultCsp =
   "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
 const contactCsp =
   "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
@@ -30,7 +29,7 @@ const contactConfigCsp =
 function expectSecurityHeaders(
   response,
   label,
-  { frameOptions = 'DENY', csp = staticCsp } = {},
+  { frameOptions = 'DENY', csp = defaultCsp } = {},
 ) {
   expect(response.headers.has('server'), label).toBe(false);
   expect(response.headers.get('x-content-type-options'), label).toBe('nosniff');
@@ -155,17 +154,14 @@ const rows = [
   ['/.htaccess', 403],
   ['/en/.htaccess', 403],
   ['/.git/config', 403],
-  [`${form}.php`, 404, null, en404, [php, refresh]],
-  ['/fr/contact/contact-form-submit.php', 404, null, fr404, [php]],
   [`${form}.PHP`, 404, null, en404, [php, refresh]],
   [`${form}.php/`, 404, null, en404, [php, refresh]],
   [`${form}.php/index`, 404, null, en404, [php, refresh]],
   [form, 404, null, en404, [php, refresh]],
-  [`${form}.php`, 404, null, en404, [php, refresh], post],
 ];
 
 // Without a URL there is no server to ask.
-describe.skipIf(!base)('the static profile', () => {
+describe.skipIf(!base)('the portfolio frontend', () => {
   for (const encoding of ['gzip', 'br'])
     test(`serves and revalidates ${encoding} HTML`, async () => {
       const url = new URL('/en/about', base);
@@ -372,10 +368,6 @@ describe.skipIf(!base)('the static profile', () => {
           (directory) => `/${lang}/${directory}`,
         ),
       );
-      expect(html).toContain('id="contact-details"');
-      expect(html).not.toMatch(
-        /id="contact-form"|recaptcha|contact-form-submit\.php|\/assets\/scripts\/forms\//,
-      );
     });
 
     test(`defers below-first project covers in ${lang}`, async () => {
@@ -468,11 +460,8 @@ describe.skipIf(!base)('the static profile', () => {
         }
       }
     });
-});
-
-describe.skipIf(!full)('the full contact profile', () => {
   test('serves runtime /contact-config.json with strict no-store JSON headers and rejects subpaths', async () => {
-    const response = await fetch(new URL('/contact-config.json', full), {
+    const response = await fetch(new URL('/contact-config.json', base), {
       redirect: 'manual',
     });
     expect(response.status).toBe(200);
@@ -489,7 +478,7 @@ describe.skipIf(!full)('the full contact profile', () => {
     expect(Object.keys(config)).toEqual(['recaptchaSiteKey']);
     expect(typeof config.recaptchaSiteKey).toBe('string');
 
-    const subpath = await fetch(new URL('/contact-config.json/foo', full), {
+    const subpath = await fetch(new URL('/contact-config.json/foo', base), {
       redirect: 'manual',
     });
     expect(subpath.status).toBe(404);
@@ -504,7 +493,7 @@ describe.skipIf(!full)('the full contact profile', () => {
   };
   for (const [lang, feedback] of Object.entries(feedbackByLocale)) {
     test(`serves the configured form and canonical endpoint in ${lang}`, async () => {
-      const page = await fetch(new URL(`/${lang}/contact/`, full));
+      const page = await fetch(new URL(`/${lang}/contact/`, base));
       expect(page.status).toBe(200);
       expectSecurityHeaders(page, `/${lang}/contact/`, { csp: contactCsp });
       const html = await page.text();
@@ -546,7 +535,7 @@ describe.skipIf(!full)('the full contact profile', () => {
       const sameOrigin = await fetch(endpoint, {
         ...post,
         headers: {
-          origin: new URL(full).origin,
+          origin: new URL(base).origin,
           'sec-fetch-site': 'same-origin',
         },
       });
@@ -570,7 +559,7 @@ describe.skipIf(!full)('the full contact profile', () => {
       const styles = [...result.matchAll(/href="([^"]+\.min\.css)"/g)];
       expect(styles).toHaveLength(2);
       for (const [, href] of styles) {
-        expect((await fetch(new URL(href, full))).status).toBe(200);
+        expect((await fetch(new URL(href, base))).status).toBe(200);
       }
     });
   }

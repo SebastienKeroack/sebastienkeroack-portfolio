@@ -1,24 +1,19 @@
 {
   "group": {
     "default": {
-      "targets": ["static", "full", "php"]
+      "targets": ["frontend", "backend"]
     }
   },
   "target": {
-    "static": {
+    "frontend": {
       "context": ".",
       "dockerfile": "ci/Dockerfile",
-      "target": "runtime-static"
+      "target": "runtime-frontend"
     },
-    "full": {
+    "backend": {
       "context": ".",
       "dockerfile": "ci/Dockerfile",
-      "target": "runtime-full"
-    },
-    "php": {
-      "context": ".",
-      "dockerfile": "ci/Dockerfile",
-      "target": "runtime-php"
+      "target": "runtime-backend"
     },
     "ci": {
       "context": ".",

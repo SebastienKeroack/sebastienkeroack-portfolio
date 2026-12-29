@@ -63,27 +63,19 @@ jobs:
         with:
           verify-reproducibility: ${{ inputs.verify_reproducibility == true }}
           targets: ${{ inputs.targets }}
-      - name: Upload the full image archive
-        if: fromJSON(steps.images.outputs.archives || '{}')['full'] != null
+      - name: Upload the backend image archive
+        if: fromJSON(steps.images.outputs.archives || '{}')['backend'] != null
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          path: ${{ fromJSON(steps.images.outputs.archives || '{}')['full'] }}
+          path: ${{ fromJSON(steps.images.outputs.archives || '{}')['backend'] }}
           archive: false
           retention-days: 1
           if-no-files-found: error
-      - name: Upload the php image archive
-        if: fromJSON(steps.images.outputs.archives || '{}')['php'] != null
+      - name: Upload the frontend image archive
+        if: fromJSON(steps.images.outputs.archives || '{}')['frontend'] != null
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          path: ${{ fromJSON(steps.images.outputs.archives || '{}')['php'] }}
-          archive: false
-          retention-days: 1
-          if-no-files-found: error
-      - name: Upload the static image archive
-        if: fromJSON(steps.images.outputs.archives || '{}')['static'] != null
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          path: ${{ fromJSON(steps.images.outputs.archives || '{}')['static'] }}
+          path: ${{ fromJSON(steps.images.outputs.archives || '{}')['frontend'] }}
           archive: false
           retention-days: 1
           if-no-files-found: error
