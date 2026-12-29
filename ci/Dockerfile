@@ -133,6 +133,7 @@ FROM bun-tools AS test-bun
 RUN --network=none \
   --mount=type=bind,from=bun-deps,source=/workspace/node_modules,target=/workspace/node_modules \
   --mount=type=bind,source=bunfig.toml,target=/workspace/bunfig.toml \
+  --mount=type=bind,source=tsconfig.base.json,target=/workspace/tsconfig.base.json \
   --mount=type=bind,source=package.json,target=/workspace/package.json \
   --mount=type=bind,source=version.txt,target=/workspace/version.txt \
   --mount=type=bind,source=ci/lighttpd,target=/workspace/ci/lighttpd \
@@ -146,7 +147,7 @@ FROM php-runtime AS check-php
 
 WORKDIR /workspace
 RUN --network=none \
-  --mount=type=bind,from=dev-deps,source=/workspace/core/php/vendor,target=/workspace/core/php/vendor \
+  --mount=type=bind,from=dev-deps,source=/workspace/core/php/vendor,target=/workspace/core/php/vendor,rw \
   --mount=type=bind,source=core/php/composer.json,target=/workspace/core/php/composer.json \
   --mount=type=bind,source=core/php/phpcs.xml,target=/workspace/core/php/phpcs.xml \
   --mount=type=bind,source=core/php/phpunit.xml,target=/workspace/core/php/phpunit.xml \

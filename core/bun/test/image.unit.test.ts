@@ -461,6 +461,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the portfolio images', () => {
     expect(testBun).toBeDefined();
     expect(testBun).toMatch(/^bun-tools AS test-bun$/m);
     expect(testBun).toContain('--network=none');
+    expect(testBun).toContain('source=tsconfig.base.json');
     expect(testBun).toContain('source=ci/lighttpd');
     expect(testBun).toContain('bun run test:bun');
 
@@ -469,6 +470,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the portfolio images', () => {
     expect(checkPhp).toMatch(/^php-runtime AS check-php$/m);
     expect(checkPhp).toContain('--network=none');
     expect(checkPhp).toContain('from=dev-deps');
+    expect(checkPhp).toContain('target=/workspace/core/php/vendor,rw');
     expect(checkPhp).toContain('phpcs');
     expect(checkPhp).toContain('pest');
 

@@ -85,15 +85,12 @@ describe('native producer inputs', () => {
     expect(testSection).toMatch(/^coverageThreshold\b/m);
   });
 
-  test.skipIf(!existsSync(join(root, 'tsconfig.base.json')))(
-    'keeps bun check stateless without root tsbuildinfo artifacts',
-    async () => {
-      const baseTsconfig = (await Bun.file(
-        join(root, 'tsconfig.base.json'),
-      ).json()) as { compilerOptions?: { incremental?: boolean } };
-      expect(baseTsconfig.compilerOptions?.incremental).toBe(false);
-    },
-  );
+  test('keeps bun check stateless without root tsbuildinfo artifacts', async () => {
+    const baseTsconfig = (await Bun.file(
+      join(root, 'tsconfig.base.json'),
+    ).json()) as { compilerOptions?: { incremental?: boolean } };
+    expect(baseTsconfig.compilerOptions?.incremental).toBe(false);
+  });
 });
 
 describe('native aggregates', () => {
