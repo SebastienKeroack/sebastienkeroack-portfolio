@@ -1,6 +1,6 @@
 # My portfolio
 
-This repository builds the multilingual portfolio served by the Sites platform on Kubernetes.
+This repository builds the multilingual portfolio served by the Labs platform on Kubernetes.
 
 The website features dynamic content localization, enabling seamless transitions between multiple languages, such as English and French. Its modular and scalable architecture ensures easy maintenance and extensibility. The development stack includes HTML and CSS for visual rendering, TypeScript for client-side interactions and the build toolchain, and PHP for server-side logic.
 
@@ -38,7 +38,7 @@ With [direnv](https://direnv.net/) allowed on `.envrc`, Infra's `use keroack` ex
 
 Compose starts Lighttpd (`runtime-frontend`) and a shell-free PHP-FPM image (`runtime-backend`), loading `.secret` only into the `backend` service so the `frontend` container never sees backend credentials. Public settings (`.env`) configure Google Cloud reCAPTCHA Enterprise (`RECAPTCHA_PROJECT_ID`, `RECAPTCHA_SITE_KEY`, `RECAPTCHA_ALLOWED_HOSTNAMES`) and `donotreply@sebastienkeroack.com` via Forward Email SMTPS; populate `RECAPTCHA_API_KEY` and `SMTP_PASSWORD` in `.secret` (or set `RECAPTCHA_API_KEY_FILE` and `SMTP_PASSWORD_FILE` to mounted secret files in Kubernetes pods, which take precedence and fail closed when unreadable or empty). The frontend (`runtime-frontend`) serves the public site key at `/contact-config.json` from `/etc/portfolio/runtime/contact.json`, allowing Kubernetes pods to mount a ConfigMap at `/etc/portfolio/runtime` without rebuilding the image; Compose writes `.env`’s `RECAPTCHA_SITE_KEY` into that default file at build time.
 
-Sites platform deploys the dual-architecture `runtime-frontend` and `runtime-backend` images as non-root Lighttpd (port 8080) and PHP-FPM (port 9000) containers. The frontend image ships Lighttpd and its shared libraries from the pinned Debian snapshot, serves `/healthz` for HTTP probes, and serves build-time pre-compressed Brotli and gzip versions of text assets. HTML uses `Cache-Control: no-transform` to prevent Cloudflare from injecting Web Analytics before a visitor opts in. The portfolio loads Cloudflare Web Analytics after consent.
+Labs platform deploys the dual-architecture `runtime-frontend` and `runtime-backend` images as non-root Lighttpd (port 8080) and PHP-FPM (port 9000) containers. The frontend image ships Lighttpd and its shared libraries from the pinned Debian snapshot, serves `/healthz` for HTTP probes, and serves build-time pre-compressed Brotli and gzip versions of text assets. HTML uses `Cache-Control: no-transform` to prevent Cloudflare from injecting Web Analytics before a visitor opts in. The portfolio loads Cloudflare Web Analytics after consent.
 
 `runtime-frontend` and `runtime-backend` build the site directly on the builder's architecture with Bun's native TypeScript, JavaScript, and CSS bundler without installing Bun development dependencies or running the parallel `ci` check stages; `docker buildx bake frontend backend` builds the runtime targets independently of `ci`. CI builds run `check-html`, `lint-ts`, `lint-style`, `lint-fmt`, `test-bun`, and `check-php` in parallel with stage-mounted dependencies (read-only Bun mounts and an ephemeral Composer vendor overlay) and reuse the Bun, Composer, and tool layers when only application sources change.
 

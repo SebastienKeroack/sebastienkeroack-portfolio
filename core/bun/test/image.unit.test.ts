@@ -253,7 +253,7 @@ describe.skipIf(!existsSync(join(root, '.git')))('the portfolio images', () => {
       ).toMatch(/@sha256:[0-9a-f]{64}$/);
   });
 
-  test('declares frontend and backend images that the publisher sends to the Sites project', () => {
+  test('declares frontend and backend images that the publisher sends to the Labs project', () => {
     expect(exists('.keroack/images.json')).toBe(true);
     const descriptor = JSON.parse(
       read('.keroack/images.json'),
@@ -271,9 +271,9 @@ describe.skipIf(!existsSync(join(root, '.git')))('the portfolio images', () => {
 
     const expectedRepositories: Record<string, string> = {
       frontend:
-        'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-frontend',
+        'registry.mgmt-prod.yqb1.keroack.internal:18443/labs/portfolio-frontend',
       backend:
-        'registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-backend',
+        'registry.mgmt-prod.yqb1.keroack.internal:18443/labs/portfolio-backend',
     };
     for (const [name, repository] of Object.entries(expectedRepositories)) {
       const image = assertDefined(descriptor.images[name], `image ${name}`);

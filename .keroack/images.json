@@ -3,7 +3,7 @@
   "bake_file": "docker-bake.json",
   "images": {
     "frontend": {
-      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-frontend",
+      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/labs/portfolio-frontend",
       "platforms": ["linux/amd64", "linux/arm64"],
       "build_paths": [
         "ci/Dockerfile",
@@ -15,7 +15,7 @@
       ]
     },
     "backend": {
-      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/sites/portfolio-backend",
+      "repository": "registry.mgmt-prod.yqb1.keroack.internal:18443/labs/portfolio-backend",
       "platforms": ["linux/amd64", "linux/arm64"],
       "build_paths": [
         "ci/Dockerfile",
